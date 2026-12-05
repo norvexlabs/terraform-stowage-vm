@@ -560,7 +560,7 @@ The core's release and install inputs as in `modules/scaleway` (from `installer`
 `make push REPO=<host>/<repository> TAG=<version>` publishes the module package: `make package`
 copies from HEAD what a deployment uses (`main.tf`, `variables.tf`, `outputs.tf`, `versions.tf`,
 `modules/`, `README.md`, `LICENSE`, `CHANGELOG.md`; never `tests/` or `examples/`) under
-`.terraform/package`, and `stowage opentofu push` (Stowage 0.58.0 or later; `STOWAGE=<path>`)
+`.terraform/package`, and `stowage opentofu push` (Stowage 0.58.1 or later; `STOWAGE=<path>`)
 packs it as `ship` packs a product's package and pushes it under the tag, with the Docker
 configuration's login, printing `<host>/<repository>@sha256:…`. A tag holding another package is
 refused, as is a tree with an uncommitted change or an untracked file under those paths: the
@@ -569,7 +569,7 @@ in the release's notes.
 
 A release is a pushed `v<x.y.z>` tag on `main` naming CHANGELOG.md's top entry, dated:
 `.github/workflows/release.yml` runs `ci.yml`'s checks on the tagged tree, then pushes the package
-to `ghcr.io/norvexlabs/terraform-stowage-vm:<x.y.z>` with Stowage 0.58.0's `stowage opentofu push`
+to `ghcr.io/norvexlabs/terraform-stowage-vm:<x.y.z>` with Stowage 0.58.1's `stowage opentofu push`
 (the binary checked against its release's signature), signs the reference keyless with the
 workflow's identity and publishes the GitHub release naming it (the signature's record in
 Sigstore's public log names this repository, the workflow, the tag and its commit). A package the

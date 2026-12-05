@@ -55,7 +55,7 @@ jobs:
       REPO: ghcr.io/norvexlabs/terraform-stowage-vm
       # The Stowage whose `stowage opentofu push` packs the module, checked against its own
       # release's signature (its workflow's identity) before it runs.
-      STOWAGE_VERSION: 0.58.0
+      STOWAGE_VERSION: 0.58.1
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
