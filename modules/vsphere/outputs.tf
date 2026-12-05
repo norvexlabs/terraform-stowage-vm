@@ -14,6 +14,11 @@ output "box" {
   }
 }
 
+output "project" {
+  description = "The release's project name (the seed's `name`, `describe`'s); null while reserved."
+  value       = var.make ? module.core[0].seed.name : null
+}
+
 output "address" {
   description = "The VM's IPv4 address (without its prefix)."
   value       = local.host

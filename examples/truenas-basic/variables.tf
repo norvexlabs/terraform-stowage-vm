@@ -122,7 +122,7 @@ variable "release_public_key_files" {
 
 variable "disk_dir" {
   type    = string
-  default = "~/.cache/stowage-vm/disks"
+  default = "~/.cache/terraform-stowage-vm/disks"
 }
 
 # ---------------------------------------------------------------- the example's own

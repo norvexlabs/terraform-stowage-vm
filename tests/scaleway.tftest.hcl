@@ -50,6 +50,7 @@ mock_provider "scaleway" {
 mock_provider "stowage" {
   mock_resource "stowage_vm_seed" {
     defaults = {
+      name             = "example"
       short_name       = "ex"
       version          = "2026.12.1"
       known_hosts_line = "vm-seed-host-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIICzc36zJxWVdRkJrpBjULCBDeG4RTNgtmKaq46v67n+"
@@ -221,6 +222,10 @@ run "reserved" {
     condition     = output.address6 == "2001:db8:1:2::/64"
     error_message = "the IPv6 prefix is reserved with the IPv4 address"
   }
+  assert {
+    condition     = output.project == null
+    error_message = "reserved: no project (no seed)"
+  }
 }
 
 # Made with power off: the first boot starts it anyway, so the install runs.
@@ -235,6 +240,10 @@ run "made" {
   assert {
     condition     = output.box.made && output.box.address == "198.51.100.10" && output.box.short_name == "ex" && output.box.ctl_path != null
     error_message = "made: at the reserved address"
+  }
+  assert {
+    condition     = output.project == "example"
+    error_message = "project: the seed's name"
   }
   assert {
     condition     = output.box.server == "module.app.scaleway_instance_server.vm[0]"

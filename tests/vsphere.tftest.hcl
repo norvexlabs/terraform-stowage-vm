@@ -34,6 +34,7 @@ mock_provider "vsphere" {
 mock_provider "stowage" {
   mock_resource "stowage_vm_seed" {
     defaults = {
+      name             = "example"
       short_name       = "ex"
       version          = "2026.12.1"
       known_hosts_line = "vm-seed-host-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIICzc36zJxWVdRkJrpBjULCBDeG4RTNgtmKaq46v67n+"
@@ -548,6 +549,10 @@ run "reserved" {
     condition     = sort(keys(output.box)) == sort(["made", "address", "user", "host_key_line", "short_name", "version", "names", "ctl_path", "server", "remake"])
     error_message = "box: the contract's ten keys, reserved too"
   }
+  assert {
+    condition     = output.project == null
+    error_message = "reserved: no project (no seed)"
+  }
 }
 
 run "made" {
@@ -562,6 +567,10 @@ run "made" {
   assert {
     condition     = output.box.made && output.box.address == "192.0.2.10" && output.box.short_name == "ex" && output.box.ctl_path == "tests/fixtures/fake-stow"
     error_message = "made: at the given address"
+  }
+  assert {
+    condition     = output.project == "example"
+    error_message = "project: the seed's name"
   }
   assert {
     condition     = output.box.server == "module.app.vsphere_virtual_machine.vm[0]"

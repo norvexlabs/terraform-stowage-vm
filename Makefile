@@ -10,9 +10,9 @@ ifneq ($(TOFU_CLI_CONFIG),)
 export TF_CLI_CONFIG_FILE := $(abspath $(TOFU_CLI_CONFIG))
 endif
 
-.PHONY: check fmt test validate steps stack-sync package push
+.PHONY: check fmt test validate steps package push
 
-check: fmt test validate steps ## every gate CI runs (stack-sync aside: it needs a Stowage checkout)
+check: fmt test validate steps ## every gate CI runs
 
 fmt: ## tofu fmt, checked
 	$(TOFU) fmt -check -recursive
@@ -38,12 +38,9 @@ validate: ## each example's init and validate, on a copy
 steps: ## the modules' shell steps (modules/truenas, modules/vsphere), run for real (xorriso, perl)
 	sh tests/steps.sh
 
-stack-sync: ## README's stack block and docs/img/stack.svg against a Stowage checkout (STOWAGE_DIR, default ../stowage; a relative one is relative to this repository under make)
-	sh tests/stack-sync.sh
-
 # The module package's tree: what a deployment uses (the core, modules/, the README, licence and
 # changelog) as HEAD holds it (git archive: nothing untracked or ignored, no uncommitted edit),
-# never tests/, examples/, docs/ or the repository's tooling. A tree with an uncommitted change or
+# never tests/, examples/ or the repository's tooling. A tree with an uncommitted change or
 # an untracked file under those paths is refused: the package is a commit's.
 PACKAGE_DIR := $(CURDIR)/.terraform/package
 PACKAGE_FILES := main.tf variables.tf outputs.tf versions.tf modules README.md LICENSE CHANGELOG.md

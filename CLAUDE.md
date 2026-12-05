@@ -59,9 +59,7 @@ Commit straight to `main`. A docs-only commit runs no gate. Every other commit, 
    mirror of a provider not released yet): `tofu fmt -check -recursive`, `tofu
    test` (through `make test`: the stop step's installer is found in a test cache, which a bare
    `tofu test` lacks), each example's `init -backend=false && validate`, and `tests/steps.sh` (the
-   modules' shell steps). Then `make stack-sync` (it needs a Stowage checkout, `STOWAGE_DIR`,
-   default `../stowage`, so CI does not run it): README's stack block and `docs/img/stack.svg` are
-   Stowage's, byte for byte; a change on Stowage's side is copied here in the same slice.
+   modules' shell steps).
 2. README in sync with the diff.
 3. `/code-review medium <paths>` after a structured self-review (each hunk's failure ruled out,
    each new check sabotaged once and seen to fail); looped while a round finds a blocking defect.

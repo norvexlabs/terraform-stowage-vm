@@ -30,6 +30,7 @@ mock_provider "truenas" {
 mock_provider "stowage" {
   mock_resource "stowage_vm_seed" {
     defaults = {
+      name             = "example"
       short_name       = "ex"
       version          = "2026.12.1"
       known_hosts_line = "vm-seed-host-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIICzc36zJxWVdRkJrpBjULCBDeG4RTNgtmKaq46v67n+"
@@ -293,15 +294,79 @@ run "an_upper_case_mac_is_refused" {
   expect_failures = [var.macs]
 }
 
-run "a_name_with_a_dash_is_refused" {
+run "a_dashed_name_names_the_vm_without_its_dashes" {
   command = plan
   module {
     source = "./modules/truenas"
   }
   variables {
-    name = "demo-1"
+    name = "Demo-1"
+  }
+  assert {
+    condition     = truenas_vm.vm[0].name == "Demo1" && truenas_zvol.disk[0].name == "tank/vms/demo1" && truenas_dataset.staging[0].name == "tank/vms/demo1-staging" && module.core[0].seed.hostname == "demo-1"
+    error_message = "a dashed name: the VM, its zvol and its staging dataset without dashes (lower-cased for the storage); the hostname keeps them"
+  }
+}
+
+run "a_name_of_one_character_is_planned" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  variables {
+    name = "a"
+  }
+  assert {
+    condition     = truenas_vm.vm[0].name == "a"
+    error_message = "a name of one character"
+  }
+}
+
+run "a_name_starting_with_a_dash_is_refused" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  variables {
+    name = "-a"
   }
   expect_failures = [var.name]
+}
+
+run "a_name_ending_with_a_dash_is_refused" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  variables {
+    name = "demo-"
+  }
+  expect_failures = [var.name]
+}
+
+run "a_name_over_50_is_refused" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  variables {
+    name = "a-${join("", [for i in range(48) : "b"])}c"
+  }
+  expect_failures = [var.name]
+}
+
+run "a_name_of_50_is_planned" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  variables {
+    name = "a-${join("", [for i in range(48) : "b"])}"
+  }
+  assert {
+    condition     = length(truenas_vm.vm[0].name) == 49
+    error_message = "a name of 50 with one dash: a VM name of 49"
+  }
 }
 
 run "an_address_without_its_prefix_is_refused" {
@@ -345,6 +410,10 @@ run "reserved" {
     error_message = "reserved: made false, its address and names, nothing to power or remake"
   }
   assert {
+    condition     = output.project == null
+    error_message = "reserved: no project (no seed)"
+  }
+  assert {
     condition     = sort(keys(output.box)) == sort(["made", "address", "user", "host_key_line", "short_name", "version", "names", "ctl_path", "server", "remake"])
     error_message = "box: the contract's ten keys, reserved too"
   }
@@ -362,6 +431,10 @@ run "made" {
   assert {
     condition     = output.box.made && output.box.address == "192.0.2.10" && output.box.short_name == "ex" && output.box.ctl_path == "tests/fixtures/fake-stow"
     error_message = "made: at the given address"
+  }
+  assert {
+    condition     = output.project == "example"
+    error_message = "project: the seed's name"
   }
   assert {
     condition     = output.box.server == "module.app.truenas_vm_power.vm[0]"

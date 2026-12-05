@@ -14,6 +14,11 @@ output "box" {
   }
 }
 
+output "project" {
+  description = "The release's project name (the seed's `name`, `describe`'s); null while reserved."
+  value       = var.make ? module.core[0].seed.name : null
+}
+
 output "address" {
   description = "The reserved public IPv4 address (a DNS A record's)."
   value       = scaleway_instance_ip.v4.address

@@ -3,6 +3,27 @@
 The modules' releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [SemVer](https://semver.org/).
 
+## [0.2.0]
+
+### Added
+
+- Each cloud module's `project` output: the release's project name, as its seed gives it; the
+  core's `seed` output carries it as `name`.
+
+### Changed
+
+- modules/truenas takes a `name` with dashes (a stack's slug): the TrueNAS VM, its zvol and its
+  staging dataset are named without them; its default hostname keeps them.
+- One default disk directory everywhere, `~/.cache/terraform-stowage-vm/disks` (Scaleway and the
+  examples said `~/.cache/stowage-vm/disks`). A box made with the old default plans its recorded
+  disk directory updated in place, once: nothing else changes, and a remake writes into the new
+  one.
+
+### Removed
+
+- The `known_hosts_line` input: the seed cannot be imported, so a VM made elsewhere was never
+  taken over by these modules; a box is made by them, or made again by a restore.
+
 ## [0.1.0] - 2026-12-05
 
 ### Added

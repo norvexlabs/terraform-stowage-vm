@@ -301,11 +301,6 @@ variable "plan_dry_run" {
   nullable = false
 }
 
-variable "known_hosts_line" {
-  type    = string
-  default = null
-}
-
 variable "secret_inputs" {
   type      = map(string)
   default   = null

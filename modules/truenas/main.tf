@@ -11,9 +11,13 @@
 # or the state.
 
 locals {
+  # TrueNAS names a VM with letters and digits alone: the VM, its zvol and its staging dataset all
+  # take the name without its dashes, so two names that differ by dashes collide at the first
+  # resource, and no name's zvol is another's staging dataset (`-staging` holds a dash).
+  vm_name  = replace(var.name, "-", "")
   hostname = coalesce(var.hostname, lower(var.name))
   host     = split("/", var.address)[0]
-  base     = "${var.pool}/${var.parent_dataset}/${lower(var.name)}"
+  base     = "${var.pool}/${var.parent_dataset}/${lower(local.vm_name)}"
 
   # The NICs, the primary first, each by its role: the release's, or `primary` for a release that
   # declares none. A MAC not given is derived from the address and the role: locally administered,
@@ -91,7 +95,6 @@ module "core" {
   deletion_protection          = var.deletion_protection
   allow_rollback               = var.allow_rollback
   plan_dry_run                 = var.plan_dry_run
-  known_hosts_line             = var.known_hosts_line
   secret_inputs                = var.secret_inputs
   secret_inputs_version        = var.secret_inputs_version
   secret_rotations             = var.secret_rotations
@@ -283,7 +286,7 @@ resource "terraform_data" "seed" {
 # and the next apply stops it.
 resource "truenas_vm" "vm" {
   count            = var.make ? 1 : 0
-  name             = var.name
+  name             = local.vm_name
   description      = var.description
   vcpus            = 1
   cores            = local.cpus

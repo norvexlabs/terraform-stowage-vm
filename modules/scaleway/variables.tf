@@ -88,7 +88,7 @@ variable "bucket" {
 variable "disk_dir" {
   description = "Where the release's disk is written on this machine before its upload (GBs: never /tmp). Used when image_id is empty."
   type        = string
-  default     = "~/.cache/stowage-vm/disks"
+  default     = "~/.cache/terraform-stowage-vm/disks"
   nullable    = false
 }
 
@@ -185,11 +185,6 @@ variable "plan_dry_run" {
   type     = bool
   default  = true
   nullable = false
-}
-
-variable "known_hosts_line" {
-  type    = string
-  default = null
 }
 
 variable "secret_inputs" {

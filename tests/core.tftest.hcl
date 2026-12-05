@@ -136,26 +136,20 @@ run "given_material_goes_to_the_one_install" {
   }
 }
 
-# A restore: every remake address replaced (here the core's own), the export given, and an
-# imported VM's key still given: the new VM is reached by the new seed's key.
+# A restore: every remake address replaced (here the core's own), the export given.
 run "a_restore_waits_for_the_export_and_expects_no_kit" {
   command = apply
   plan_options {
     replace = [stowage_vm_seed.vm, stowage_vm_install.vm, terraform_data.disk_dir[0]]
   }
   variables {
-    restore_pending  = true
-    secrets_export   = "export: true\nproject: ex\n"
-    kit_version      = "app"
-    known_hosts_line = "198.51.100.10 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOldVMKeyOfTheLostVM00000000000000000000000"
+    restore_pending = true
+    secrets_export  = "export: true\nproject: ex\n"
+    kit_version     = "app"
   }
   assert {
     condition     = stowage_vm_seed.vm.await_secrets == true && stowage_vm_install.vm.kit_wo_version == null
     error_message = "restore_pending: the seed waits for the export, the install expects no kit"
-  }
-  assert {
-    condition     = stowage_vm_install.vm.known_hosts_line == stowage_vm_seed.vm.known_hosts_line
-    error_message = "a restore reaches the new VM by the new seed's key, never known_hosts_line"
   }
 }
 

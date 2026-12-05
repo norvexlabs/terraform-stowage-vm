@@ -186,12 +186,6 @@ variable "plan_dry_run" {
   nullable    = false
 }
 
-variable "known_hosts_line" {
-  description = "The VM's own SSH host key as a known_hosts line, for an imported install's first apply. null: the seed's one-time key."
-  type        = string
-  default     = null
-}
-
 variable "secret_inputs" {
   description = "The release's secret inputs by key, given over SSH (never in the seed or state), again whenever secret_inputs_version changes. null: none."
   type        = map(string)

@@ -5,40 +5,13 @@ in the shape stowage-deploy's root contract (v1) needs. Every product root compo
 from these modules instead of keeping its own copy. Built on the `norvexlabs/stowage` provider
 0.14.0.
 
-<!-- stack:begin: this block and docs/img/stack.svg are the same in the four projects' READMEs -->
-## The stack, end to end
+## Its place in the stack
 
-<p align="center">
-  <img src="docs/img/stack.svg" alt="Four layers: Stowage ships a signed release to one OCI registry and its installer runs every operation on the target; the OpenTofu provider fetches that installer, checks its signature and runs it over SSH; terraform-stowage-vm makes one VM on one cloud with the provider's seed and install; stowage-deploy runs a stack of such OpenTofu roots and the operations outside OpenTofu through the same installer" width="960">
-</p>
-
-Four projects, one layer each. Every operation on a target is a run of the release's installer,
-`<short>-stow`; the layers above it decide when and where, never how. Use only the layers you
-need: an operator can run `<short>-stow` alone, and an OpenTofu root can use the provider alone.
-
-| Layer | Project | Its job | What it hands on |
-|---|---|---|---|
-| 1. Package and operate | [Stowage](https://github.com/norvexlabs/stowage) | `stowage ship` builds a product's release, signs it and publishes it to one OCI registry. The release's installer, `<short>-stow`, installs it on a Docker host, a Kubernetes cluster or a Kairos VM, then runs every later operation there. Every rule about a release is Stowage's: the order of its versions, its signatures, its lifecycle. | the installer's [machine interface](https://github.com/norvexlabs/stowage/blob/main/docs/machine-interface.md): `describe`, `status`, `updates` and each verb's `--json`, the exit status, `vm seed --json`; `stowage resolve --json`; a product's OpenTofu roots, shipped in its release as a signed package that `stowage fetch` unpacks |
-| 2. Declare | [terraform-provider-stowage](https://github.com/norvexlabs/terraform-provider-stowage) | Makes an install an OpenTofu resource beside the VM, cloud or cluster it runs on, inside a larger OpenTofu root. It fetches the installer, checks its signature, runs `<short>-stow` on the target (locally, or over SSH with the host key pinned) and reads its `--json`. | `stowage_vm_seed`, `stowage_docker_install`, `stowage_kubernetes_install`, `stowage_vm_install`, the kit resources, a data source per shape |
-| 3. One box | [terraform-stowage-vm](https://github.com/norvexlabs/terraform-stowage-vm) | One release as one VM, a *box*, on one cloud (Scaleway, TrueNAS SCALE): the cloud's resources, the provider's seed and install, written once for every product. | the `box` output that stowage-deploy's root contract reads |
-| 4. Stacks | [stowage-deploy](https://github.com/norvexlabs/stowage-deploy) | Runs a stack of products' OpenTofu roots from an operator's machine: in order, one root's outputs given to the next, state and credentials kept in its store. Runs what OpenTofu does not do (checks, backups, restores, handoff kits) over SSH, each a `<short>-stow` verb. | deployments an operator creates, upgrades, backs up, restores and removes |
-
-| Stage | Layer | What happens |
-|---|---|---|
-| **Publish** | Stowage | `stowage lint`, then `stowage ship`: what changed is built, signed by digest and pushed; the channel moves. |
-| **Pick a release** | Stowage | `stowage resolve` gives a version's installer by digest, its signature checked; `stowage fetch` unpacks its OpenTofu roots. |
-| **Make the machine** | terraform-stowage-vm, or your own root | The cloud's provider makes the server from `stowage_vm_seed`'s disk and first-boot seed. |
-| **Install** | provider | `stowage_*_install` fetches the installer by digest, checks it and runs `<short>-stow install`. |
-| **Change, upgrade, roll back** | provider | An apply with new inputs or a new `version` re-runs the installer, or runs `upgrade` or `rollback`. |
-| **A stack of products** | stowage-deploy | `create`, `upgrade`, `stop`, `start` and `remove` apply each unit's root in order. |
-| **Day 2 outside OpenTofu** | stowage-deploy | `check`, `backup` and `restore` run `<short>-stow status`, `backup run --output -` and `restore --input -` over SSH. |
-| **Remove** | provider, the cloud's provider | A Docker or Kubernetes install is uninstalled. A VM install is forgotten, and the VM is destroyed with its server. |
-
-**One rule, one owner.** No layer re-implements a lower one: it calls it. When a layer needs
-something a lower one decides, it reads it from that layer's interface: Stowage's machine
-interface, the provider's resources, the module's `box`. If the interface lacks it, the lower
-layer adds it first.
-<!-- stack:end -->
+terraform-stowage-vm is the one-box layer: one Stowage release as one VM on one cloud. It makes
+the cloud's resources from the provider's `stowage_vm_seed` and installs the release with
+`stowage_vm_install`, so a product's root composes its boxes instead of keeping its own copy. It
+hands each box on as its `box` output, which stowage-deploy's root contract reads. The whole
+stack, Stowage to stowage-deploy, is drawn in [Stowage's README](https://github.com/norvexlabs/stowage#the-stack-end-to-end).
 
 ## Layout
 
@@ -49,9 +22,8 @@ layer adds it first.
 | `modules/truenas` | one box on TrueNAS SCALE 25.04 or later: a given static address, zvol, VM, NICs, seed ISO, power; calls the core |
 | `modules/vsphere` | one box on VMware vSphere through vCenter: a given static address, the VM from the release's OVA, NICs, seed ISO; calls the core. Tested offline only |
 | `examples/scaleway-basic`, `examples/truenas-basic`, `examples/vsphere-basic` | the smallest contract root on each: one box, `output "boxes"` |
-| `tests/` | `tofu test` files, run offline with mocked providers; the shell steps' tests; the stack sync check |
-| `Makefile` | the gates: `make check`, `make stack-sync` ([Tests](#tests)) |
-| `docs/img/stack.svg` | the stack's picture, Stowage's |
+| `tests/` | `tofu test` files, run offline with mocked providers; the shell steps' tests |
+| `Makefile` | the gate: `make check` ([Tests](#tests)) |
 
 A root calls `modules/<cloud>`, never the core directly: the core needs a server's id and
 address that only a cloud module has.
@@ -194,7 +166,7 @@ those addresses.
 box's `secrets_export`. Then:
 - the new seed waits for the export (`await_secrets`);
 - the install takes the export as `secrets_wo`, expects no kit (`kit_wo_version` null), and
-  reaches the new VM by the new seed's one-time key, never by `known_hosts_line`;
+  reaches the new VM by the new seed's one-time key;
 - `restore_object` loads the backup.
 
 A kit or `given` beside the export is refused (contract rule 8). `kit_wo_version` counts at a
@@ -242,7 +214,7 @@ The root contract's names where it has one. Ephemeral inputs are never in state 
 | `ipv6` | bool | true | reserve a routed IPv6 prefix; IPv6 on in the seed |
 | `image_id` | string | `""` | an image of the release's disk in the zone |
 | `bucket` | string | `""` | with `image_id` empty: register the disk through this bucket (zone's region); empty: the published image |
-| `disk_dir` | string | `~/.cache/stowage-vm/disks` | where the disk is written before its upload |
+| `disk_dir` | string | `~/.cache/terraform-stowage-vm/disks` | where the disk is written before its upload |
 | `port_sources` | map(list(string)) | `{}` | `<tcp\|udp>/<port>` (no leading zeros) → sources: narrows, closes (`[]`) or opens a port over the seed's |
 | `tags` | list(string) | `[]` | tags on the IPs, security group, server, snapshot and image, and on the upload (as keys) |
 | `gate` | string | null | a value (the root's create gate's id) everything is made after |
@@ -273,7 +245,6 @@ The root contract's names where it has one. Ephemeral inputs are never in state 
 | `restore_identity` (eph.) | string | null | the age identity that decrypts it |
 | `deletion_protection` | bool | true | the install refuses destroy and replace |
 | `allow_rollback`, `plan_dry_run` | bool | false, true | the install's |
-| `known_hosts_line` | string | null | an imported VM's own key, for its first apply (never used by a restore) |
 
 The core (root module) takes the same release and install inputs. In addition it takes
 `platform`, `address`, `server_id`, `server_address`, `remake_extra` and `power` (`"on"`/`"off"`,
@@ -282,7 +253,7 @@ records) from the cloud module,
 `disk_dir` (null: no disk), `ipv6` (default false), `network` (`{address, gateway, dns}`: static
 addressing; null: DHCP), `interfaces` (role → the seed's NIC spec; null: none) and `timezone`
 (null: UTC). Its outputs: `box`, `user_data`, `install_id`, `install_power` (the install's
-`power`) and `seed`. Its `seed` output gives a cloud module what it makes the server from: `id`, `installer`,
+`power`) and `seed`. Its `seed` output gives a cloud module what it makes the server from: `id`, `name` (the project's), `installer`,
 `hostname`, `short_name`, `version`, `disk`, `disk_file`, `app_gib`, `size`, `firewall`,
 `meta_data` (the NoCloud meta-data beside `user_data`), `ctl_path`, `interfaces`, `nics` and
 `network` (the seed's `address`, `gateway` and `dns`).
@@ -293,6 +264,7 @@ addressing; null: DHCP), `interfaces` (role → the seed's NIC spec; null: none)
 |---|---|
 | `box` | the contract's box |
 | `address`, `address6` | the reserved IPv4 and IPv6 prefix, for the root's DNS records |
+| `project` | the release's project name (the seed's `name`); null while reserved |
 | `server_id`, `seed_id`, `install_id` | null while reserved |
 | `install_power` | the install's `power`: `on` when `power` is on and at the server's first boot (a create, a restore), else `off`; unknown in a create's or restore's plan, null while reserved |
 | `image_id` | the image the server was made from (null while reserved) |
@@ -340,7 +312,7 @@ changes (the VM, its devices, power and install all wait for the zvol).
 `TRUENAS_INSECURE_SKIP_VERIFY` from `insecure`, reading `TRUENAS_ENDPOINT` and `TRUENAS_API_KEY`
 from the environment):
 
-- `truenas_dataset.staging` (`<pool>/<parent_dataset>/<name>-staging`): the uploads;
+- `truenas_dataset.staging` (`<pool>/<parent_dataset>/<name>-staging`, the name without its dashes, lower-cased): the uploads;
 - `truenas_zvol.disk` (`<pool>/<parent_dataset>/<name>`), into which `import-image` writes the
   release's disk once (`disk_dir` holds it on this machine);
 - the NoCloud seed ISO of the seed's `user_data` and `meta_data` (`terraform_data.seed`, through
@@ -391,11 +363,11 @@ back at the same address with the same MACs.
 ### Inputs (`modules/truenas`)
 
 The core's release and install inputs as in `modules/scaleway` (from `installer` to
-`known_hosts_line`), and `self_address`, `make`, `power`, `gate`, `remake_extra` likewise. Its own:
+`allow_rollback`, `plan_dry_run`), and `self_address`, `make`, `power`, `gate`, `remake_extra` likewise. Its own:
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
-| `name` | string | required | the VM's name on TrueNAS, letters and digits; its zvol and staging dataset take it lower-cased |
+| `name` | string | required | letters, digits and `-`, a letter or digit first and last, 1 to 50; the TrueNAS VM takes it without its dashes (TrueNAS takes letters and digits alone); a second box on the host needs a name of its own once dashes are removed and lower-cased (`a-b`, `ab` and `AB` share a zvol), its zvol and staging dataset that lower-cased, its default hostname the name lower-cased, dashes kept |
 | `hostname` | string | `name`, lower-cased | the VM's host name, fixed at its first boot |
 | `description` | string | `""` | the VM's description |
 | `pool`, `parent_dataset` | string | required | where the zvol and staging dataset are made; the parent must exist |
@@ -420,6 +392,7 @@ The core's release and install inputs as in `modules/scaleway` (from `installer`
 | `box` | the contract's box |
 | `address` | the VM's IPv4 address, without its prefix |
 | `macs` | role → MAC |
+| `project` | as on Scaleway |
 | `vm_id`, `zvol`, `seed_id`, `install_id` | null while reserved |
 | `install_power` | as on Scaleway |
 
@@ -506,7 +479,7 @@ the same MACs, at the same address.
 ### Inputs (`modules/vsphere`)
 
 The core's release and install inputs as in `modules/scaleway` (from `installer` to
-`known_hosts_line`), and `self_address`, `make`, `gate`, `remake_extra` likewise; `power` takes
+`allow_rollback`, `plan_dry_run`), and `self_address`, `make`, `gate`, `remake_extra` likewise; `power` takes
 `on` alone (above). Its own:
 
 | Input | Type | Default | Meaning |
@@ -541,6 +514,7 @@ The core's release and install inputs as in `modules/scaleway` (from `installer`
 | `macs` | role → MAC |
 | `vm_id` | the VM's UUID (null while reserved) |
 | `seed_file` | the seed ISO's path on the datastore (null while reserved) |
+| `project` | as on Scaleway |
 | `seed_id`, `install_id` | null while reserved |
 | `install_power` | `on` once made (null while reserved) |
 
@@ -585,7 +559,7 @@ The core's release and install inputs as in `modules/scaleway` (from `installer`
 
 `make push REPO=<host>/<repository> TAG=<version>` publishes the module package: `make package`
 copies from HEAD what a deployment uses (`main.tf`, `variables.tf`, `outputs.tf`, `versions.tf`,
-`modules/`, `README.md`, `LICENSE`, `CHANGELOG.md`; never `tests/`, `examples/` or `docs/`) under
+`modules/`, `README.md`, `LICENSE`, `CHANGELOG.md`; never `tests/` or `examples/`) under
 `.terraform/package`, and `stowage opentofu push` (Stowage 0.58.0 or later; `STOWAGE=<path>`)
 packs it as `ship` packs a product's package and pushes it under the tag, with the Docker
 configuration's login, printing `<host>/<repository>@sha256:…`. A tag holding another package is
@@ -608,20 +582,19 @@ cosign verify ghcr.io/norvexlabs/terraform-stowage-vm@sha256:… \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-Inside the package, the README's links to `docs/`, `examples/` and `tests/`
-resolve only in the repository.
+Inside the package, the README's links to `examples/` and `tests/` resolve only in the
+repository.
 
 ## Tests
 
 ```sh
-make check        # all of the below but stack-sync (TOFU=<path> names OpenTofu 1.13 or later; default tofu;
+make check        # all of the below (TOFU=<path> names OpenTofu 1.13 or later; default tofu;
                   # TOFU_CLI_CONFIG=<file> is passed as TF_CLI_CONFIG_FILE, e.g. a filesystem mirror of a provider not released yet)
 make fmt          # tofu fmt -check -recursive
 make test         # tofu init, then tofu test: offline, mocked stowage, scaleway, truenas and vsphere providers (Linux)
 make validate     # each example's init -backend=false and validate, on a copy of the tree (rsync)
 make steps        # tests/steps.sh: modules/truenas's stop.sh and seed-upload.sh, modules/vsphere's seed-iso.sh, run for real (xorriso, perl)
 make package      # the module package's tree under .terraform/package (make push publishes it)
-make stack-sync   # README's stack block and docs/img/stack.svg against a Stowage checkout (STOWAGE_DIR, default ../stowage)
 ```
 
 `make test` runs `tofu test` with `XDG_CACHE_HOME` set to a cache under `.terraform/` that holds
@@ -637,8 +610,7 @@ file.
 
 CI (`.github/workflows/ci.yml`, on every push and pull request) runs `make check` with OpenTofu
 1.13.11 and the stowage provider's signed 0.14.0 release in OpenTofu's local mirror, its `SHA256SUMS`
-checked with `gpgv` against the release key alone. It runs no `stack-sync` (no Stowage checkout)
-and nothing live.
+checked with `gpgv` against the release key alone. It runs nothing live.
 
 The tests cover:
 

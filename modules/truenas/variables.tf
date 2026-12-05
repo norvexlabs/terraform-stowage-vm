@@ -46,11 +46,11 @@ variable "remake_extra" {
 # ---------------------------------------------------------------- TrueNAS
 
 variable "name" {
-  description = "The VM's name on TrueNAS: letters and digits. Its zvol and staging dataset take it lower-cased under pool/parent_dataset; a second box on the host needs its own."
+  description = "The box's name: letters, digits and `-`, a letter or digit first and last, 1 to 50. The VM on TrueNAS takes it without its dashes (TrueNAS takes letters and digits alone), and its zvol and staging dataset take that lower-cased; its default hostname is the name lower-cased, dashes kept. A second box on the host needs a name of its own once its dashes are removed and it is lower-cased (`a-b`, `ab` and `AB` share a zvol)."
   type        = string
   validation {
-    condition     = can(regex("^[A-Za-z0-9]{1,50}$", var.name))
-    error_message = "name: letters and digits, 1 to 50 (TrueNAS refuses any other VM name)."
+    condition     = can(regex("^[A-Za-z0-9]([A-Za-z0-9-]{0,48}[A-Za-z0-9])?$", var.name))
+    error_message = "name: letters, digits and -, a letter or digit first and last, 1 to 50."
   }
 }
 
@@ -281,11 +281,6 @@ variable "plan_dry_run" {
   type     = bool
   default  = true
   nullable = false
-}
-
-variable "known_hosts_line" {
-  type    = string
-  default = null
 }
 
 variable "secret_inputs" {

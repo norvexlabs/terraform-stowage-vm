@@ -121,7 +121,6 @@ module "core" {
   deletion_protection          = var.deletion_protection
   allow_rollback               = var.allow_rollback
   plan_dry_run                 = var.plan_dry_run
-  known_hosts_line             = var.known_hosts_line
   secret_inputs                = var.secret_inputs
   secret_inputs_version        = var.secret_inputs_version
   secret_rotations             = var.secret_rotations

@@ -18,6 +18,7 @@ output "seed" {
   description = "What a cloud module makes the server from (all but the cloud-config, which is `user_data`)."
   value = {
     id         = local.seed.id
+    name       = local.seed.name
     installer  = local.seed.installer
     hostname   = local.seed.hostname
     short_name = local.seed.short_name

@@ -51,6 +51,5 @@ jobs:
           cp "terraform-provider-stowage_${v}_${platform}.zip" "$HOME/.terraform.d/plugins/registry.opentofu.org/norvexlabs/stowage/"
       - name: The steps' tools
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xorriso
-      # fmt, tofu test (mocked providers), each example's validate, the shell steps. Nothing live,
-      # and no stack-sync: it needs a Stowage checkout.
+      # fmt, tofu test (mocked providers), each example's validate, the shell steps. Nothing live.
       - run: make check

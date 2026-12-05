@@ -7,7 +7,8 @@
 resource "terraform_data" "disk_dir" {
   count = var.disk_dir == null ? 0 : 1
   # As given (`~/…`): state holds nothing of this machine's, so another operator's plan shows no
-  # change. Expanded where it is used.
+  # change. Expanded where it is used. Another path is recorded in place: the seed's disk was
+  # written at the first boot, and a remake (box.remake names this) makes the new path's directory.
   input = var.disk_dir
   provisioner "local-exec" {
     command     = "mkdir -p \"$DIR\""
@@ -61,9 +62,6 @@ locals {
   # A restore's install takes the export, never a kit. kit_wo_version counts at create alone
   # (ignore_changes below): the value a restore's create recorded never shows as a change after.
   kit_version = var.restore_pending ? null : var.kit_version
-  # A restore's install reaches the new VM by the new seed's one-time key, never by an earlier
-  # VM's own key given for an import.
-  known_hosts_line = var.restore_pending ? local.seed.known_hosts_line : coalesce(var.known_hosts_line, local.seed.known_hosts_line)
 
   # The install logs in with ssh_key_file, which the VM authorizes only if its public key is the
   # one the seed gave the first boot: the seed ignores changes, so another key would plan the
@@ -87,7 +85,7 @@ resource "stowage_vm_install" "vm" {
   # As given, so `~/.ssh/…` is the same in every operator's state: the provider hands it to ssh as
   # `-i`, and ssh expands a leading `~`.
   private_key_file = var.ssh_key_file
-  known_hosts_line = local.known_hosts_line
+  known_hosts_line = local.seed.known_hosts_line
   short_name       = local.seed.short_name
   version          = local.version
   platform         = var.platform
