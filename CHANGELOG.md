@@ -7,6 +7,8 @@ follow [SemVer](https://semver.org/).
 
 ### Added
 
+- Published as a signed OpenTofu module package, `ghcr.io/norvexlabs/terraform-stowage-vm`,
+  pinned by digest: each release's notes name its reference and how to verify its signature.
 - One Stowage release as one VM, a box, output in the shape stowage-deploy's root contract (v1)
   reads: a cloud-agnostic core (the seed, the install kept over SSH, the `box` output) and one
   module per cloud.

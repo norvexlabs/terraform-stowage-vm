@@ -566,7 +566,7 @@ The core's release and install inputs as in `modules/scaleway` (from `installer`
 ## Not here
 
 - **DNS records**: made by the root from `address` and `address6`.
-- **A product's own logic**: an administrator password's seal, Tailscale, a product's create
+- **A product's own logic**: an administrator password's seal, a VPN's enrollment, a product's create
   gate. The modules take the gate generically (`gate`, `remake_extra`).
 - **Choosing the image from the seed at plan**: `bucket` decides between registering and the
   published image.
@@ -591,7 +591,24 @@ packs it as `ship` packs a product's package and pushes it under the tag, with t
 configuration's login, printing `<host>/<repository>@sha256:…`. A tag holding another package is
 refused, as is a tree with an uncommitted change or an untracked file under those paths: the
 package is HEAD's (`git archive`). The reference printed is then signed (`cosign sign`) and given
-in the release's notes. Inside the package, the README's links to `docs/`, `examples/` and `tests/`
+in the release's notes.
+
+A release is a pushed `v<x.y.z>` tag on `main` naming CHANGELOG.md's top entry, dated:
+`.github/workflows/release.yml` runs `ci.yml`'s checks on the tagged tree, then pushes the package
+to `ghcr.io/norvexlabs/terraform-stowage-vm:<x.y.z>` with Stowage 0.58.0's `stowage opentofu push`
+(the binary checked against its release's signature), signs the reference keyless with the
+workflow's identity and publishes the GitHub release naming it (the signature's record in
+Sigstore's public log names this repository, the workflow, the tag and its commit). A package the
+workflow creates is private until a maintainer makes it public in its settings, once; the run warns
+while it is not. Check a package before pinning it (cosign v3 or later):
+
+```sh
+cosign verify ghcr.io/norvexlabs/terraform-stowage-vm@sha256:… \
+  --certificate-identity https://github.com/norvexlabs/terraform-stowage-vm/.github/workflows/release.yml@refs/tags/v<x.y.z> \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+Inside the package, the README's links to `docs/`, `examples/` and `tests/`
 resolve only in the repository.
 
 ## Tests

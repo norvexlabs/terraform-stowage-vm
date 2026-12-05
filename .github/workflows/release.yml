@@ -1,0 +1,128 @@
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions: {}
+# One run per tag at a time.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  # The tag is a version on main naming CHANGELOG.md's top entry, dated.
+  tag:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: tag is a version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "the tag is not a version vX.Y.Z"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: tag matches main and CHANGELOG.md
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "tag $TAG is not on main"; exit 1; }
+          top="$(sed -n 's/^## \[\([^]]*\)\].*/\1/p' CHANGELOG.md | head -n1)"
+          [ "v$top" = "$TAG" ] || { echo "tag $TAG, CHANGELOG.md's top entry $top"; exit 1; }
+          awk -v h="## [$top] - " 'index($0, h) == 1 && substr($0, length(h) + 1) ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/ {found = 1} END {exit !found}' CHANGELOG.md || { echo "CHANGELOG.md's $top entry has no date"; exit 1; }
+
+  # The same checks as every push (ci.yml), on the tagged tree.
+  check:
+    needs: tag
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  # Pushes the module package with Stowage's packer (make push), signs its reference keyless with
+  # this workflow's identity, and publishes the release naming it. It runs no test.
+  publish:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write   # the release
+      packages: write   # the package on ghcr.io
+      id-token: write   # the keyless signature's identity
+    env:
+      TAG: ${{ github.ref_name }}
+      REPO: ghcr.io/norvexlabs/terraform-stowage-vm
+      # The Stowage whose `stowage opentofu push` packs the module, checked against its own
+      # release's signature (its workflow's identity) before it runs.
+      STOWAGE_VERSION: 0.58.0
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        with:
+          cosign-release: v3.0.2
+      - name: stowage, checked against its release's signature
+        run: |
+          set -eu
+          base=https://github.com/norvexlabs/stowage/releases/download/v$STOWAGE_VERSION
+          d=$(mktemp -d)
+          cd "$d"
+          curl -fsSLO "$base/stowage-linux-amd64"
+          curl -fsSLO "$base/SHA256SUMS"
+          curl -fsSLO "$base/SHA256SUMS.sigstore.json"
+          cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
+            --certificate-identity "https://github.com/norvexlabs/stowage/.github/workflows/release.yml@refs/tags/v$STOWAGE_VERSION" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          grep ' stowage-linux-amd64$' SHA256SUMS | sha256sum --check
+          install -D -m 0755 stowage-linux-amd64 "$HOME/.local/bin/stowage"
+          echo "$HOME/.local/bin" >>"$GITHUB_PATH"
+      - name: registry login
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - name: push the package
+        id: push
+        run: |
+          set -euo pipefail
+          v="${TAG#v}"
+          make push REPO="$REPO" TAG="$v" | tee "$RUNNER_TEMP/push.out"
+          ref="$(awk -v p="$REPO@sha256:" 'index($0, p) == 1 && length($0) == length(p) + 64 && substr($0, length(p) + 1) ~ /^[0-9a-f]+$/' "$RUNNER_TEMP/push.out" | tail -n1)"
+          [ -n "$ref" ] || { echo "make push printed no reference by digest"; exit 1; }
+          echo "ref=$ref" >>"$GITHUB_OUTPUT"
+      - name: sign the package
+        env:
+          REF: ${{ steps.push.outputs.ref }}
+        run: cosign sign --yes "$REF"
+      - name: publish the release
+        env:
+          REF: ${{ steps.push.outputs.ref }}
+        run: |
+          set -euo pipefail
+          v="${TAG#v}"
+          {
+            awk -v h="## [$v] - " 'index($0, h) == 1 {on = 1; next} on && (/^## \[/ || /^\[[^]]+\]: /) {exit} on' CHANGELOG.md
+            echo
+            echo "Module package: \`$REF\`"
+            echo
+            echo "Signed by this workflow (keyless; cosign v3 or later):"
+            echo
+            echo '```sh'
+            echo "cosign verify $REF \\"
+            echo "  --certificate-identity https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/tags/$TAG \\"
+            echo "  --certificate-oidc-issuer https://token.actions.githubusercontent.com"
+            echo '```'
+          } >"$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "terraform-stowage-vm $v" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag
+      # A package a private repository's workflow creates is private: the reference the notes name
+      # is readable once the package is made public in its settings (once, by a maintainer).
+      - name: the package is public
+        env:
+          REF: ${{ steps.push.outputs.ref }}
+        run: |
+          set -u
+          tok="$(curl -fsS "https://ghcr.io/token?scope=repository:${REPO#ghcr.io/}:pull" | jq -r .token)" || tok=""
+          code="$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $tok" -H 'Accept: application/vnd.oci.image.manifest.v1+json' "https://ghcr.io/v2/${REPO#ghcr.io/}/manifests/${REF#*@}")"
+          if [ "$code" != 200 ]; then
+            echo "::warning::$REF is not readable anonymously (HTTP $code): make the package public at https://github.com/orgs/norvexlabs/packages/container/terraform-stowage-vm/settings"
+          fi
