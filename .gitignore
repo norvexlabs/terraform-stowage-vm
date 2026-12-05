@@ -1,0 +1,6 @@
+.terraform/
+*.tfstate*
+.terraform.tfstate.lock.info
+# A module's lock is its caller's: only the example's is kept.
+/.terraform.lock.hcl
+/modules/*/.terraform.lock.hcl

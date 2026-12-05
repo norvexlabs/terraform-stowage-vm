@@ -1,0 +1,37 @@
+# Changelog
+
+The modules' releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
+follow [SemVer](https://semver.org/).
+
+## [0.1.0]
+
+### Added
+
+- One Stowage release as one VM, a box, output in the shape stowage-deploy's root contract (v1)
+  reads: a cloud-agnostic core (the seed, the install kept over SSH, the `box` output) and one
+  module per cloud.
+- Scaleway: reserved addresses, the release's image (published, registered from its disk, or
+  given), a security group from the release's firewall, the server; reserved boxes before they
+  are made. Not yet applied on Scaleway.
+- TrueNAS SCALE 25.04 or later: a given static address, the zvol written from the release's disk,
+  the VM with its NICs named by role and MAC, the seed's ISO, the stop before a destroy. Applied
+  live before the single install, `ssh_allow` always given and the stop step's installer by digest
+  (made, powered off and on, made again over `remake`, destroyed); the live proof is run again
+  before this release. A restore is not yet proved live.
+- VMware vSphere through vCenter: a given static address, the VM deployed from the release's OVA
+  with its disk grown, its NICs named by role and static MAC, the seed's ISO uploaded to the
+  datastore on its CD-ROM and removed from this machine once uploaded; its power stays on
+  (`power = "off"` refused: the vSphere provider declares none). Tested offline only, not yet
+  applied on vCenter.
+- Power on and off (`power`), recorded by the install, so that a stopped VM is planned without
+  being reached.
+- A restore: `apply -replace` over `box.remake` with the box's secrets export, the addresses kept.
+- An SSH key other than the one the box's seed authorized is refused at plan, naming the way on.
+- The first install takes a kit, given material or neither.
+- SSH's sources (`ssh_sources`) are given to the install, which keeps them on the VM.
+- The stop before a TrueNAS destroy finds the release's installer by the seed's installer digest,
+  the same in every operator's state.
+- The documentation opens with the stack's four layers, the same text and picture as Stowage's,
+  checked against it.
+- CI checks formatting, the offline tests, each example and the shell steps, with the provider's
+  signed release checked before use.

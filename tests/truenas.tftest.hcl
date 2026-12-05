@@ -1,0 +1,598 @@
+# modules/truenas, offline: mocked truenas and stowage providers. The `vm truenas` steps
+# run for real, with tests/fixtures/fake-stow as the release's installer (the seed's ctl_path),
+# which refuses a step not given the environment Stowage's step reads. The plan runs on an empty
+# state come first; then the runs share one state, in order: reserved, made (with power off: the
+# first boot starts it), powered off, on again, restored, a changed NIC refused.
+#
+# Mocked providers give a resource the same values whenever it is made, so these runs cannot tell
+# a replacement from an update: that power changes truenas_vm_power and the install's power alone
+# (provider 0.13.0), and that a -replace over remake keeps the address, are proved live; a restore
+# is not yet.
+
+mock_provider "truenas" {
+  mock_resource "truenas_vm" {
+    defaults = { id = 7 }
+  }
+  mock_resource "truenas_dataset" {
+    defaults = {
+      id         = "tank/vms/demo1-staging"
+      mountpoint = "/mnt/tank/vms/demo1-staging"
+    }
+  }
+  mock_resource "truenas_zvol" {
+    defaults = { id = "tank/vms/demo1" }
+  }
+  mock_resource "truenas_vm_power" {
+    defaults = { id = "7" }
+  }
+}
+
+mock_provider "stowage" {
+  mock_resource "stowage_vm_seed" {
+    defaults = {
+      short_name       = "ex"
+      version          = "2026.12.1"
+      known_hosts_line = "vm-seed-host-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIICzc36zJxWVdRkJrpBjULCBDeG4RTNgtmKaq46v67n+"
+      ctl_path         = "tests/fixtures/fake-stow"
+      user_data        = "#cloud-config\n"
+      meta_data        = "instance-id: demo1\n"
+      app_gib          = 20
+      disk             = { truenas = { format = "qcow2", image = "r/ex-disk@sha256:ab", os_gib = 22, image_gib = null, disk_gib = 42, cloud_image = null } }
+      disk_file        = { path = "/d/ex.qcow2", format = "qcow2", sha256 = "ab00000000000000000000000000000000000000000000000000000000000000", image_gib = null, disk_gib = 42 }
+      size = {
+        cpus       = { min = 2, recommended = 2 }
+        memory_mib = { min = 2048, recommended = 4096 }
+        app_gib    = { min = 10, recommended = 20 }
+      }
+      firewall = { ssh_sources = ["203.0.113.0/24"], open_ports = [] }
+    }
+  }
+}
+
+variables {
+  self_address   = "module.app"
+  name           = "demo1"
+  pool           = "tank"
+  parent_dataset = "vms"
+  address        = "192.0.2.10/24"
+  gateway        = "192.0.2.1"
+  dns            = ["192.0.2.1"]
+  attach         = "br0"
+  disk_dir       = ".terraform/test-disk-dir"
+  installer      = "registry.example.net/ex/ex-installer@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+  ssh_key_file   = "tests/fixtures/id_test"
+  ssh_sources    = ["203.0.113.0/24"]
+  domains        = { console = "console.demo.example.net" }
+  remake_extra   = ["terraform_data.created"]
+}
+
+# ---------------------------------------------------------------- plans on an empty state
+
+run "roles_name_the_nics_by_their_macs" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  variables {
+    primary_role = "uplink"
+    extra_nics   = { lan = { attach = "br1", address = "198.51.100.10/24" } }
+    macs         = { lan = "02:aa:bb:cc:dd:ee" }
+  }
+  assert {
+    condition     = output.macs.lan == "02:aa:bb:cc:dd:ee" && can(regex("^02(:[0-9a-f]{2}){5}$", output.macs.uplink)) && output.macs.uplink == lower(output.macs.uplink)
+    error_message = "macs: a given MAC kept, the other derived (locally administered, lower case)"
+  }
+  assert {
+    condition = module.core[0].seed.interfaces == tomap({
+      uplink = "mac=${output.macs.uplink}"
+      lan    = "static,address=198.51.100.10/24,mac=02:aa:bb:cc:dd:ee"
+    })
+    error_message = "the seed names each role by its MAC, the secondary with its static address"
+  }
+  assert {
+    condition     = jsondecode(truenas_vm_device.nic["uplink"].attributes).nic_attach == "br0" && jsondecode(truenas_vm_device.nic["lan"].attributes).nic_attach == "br1" && jsondecode(truenas_vm_device.nic["uplink"].attributes).mac == output.macs.uplink
+    error_message = "each NIC on its bridge with the seed's MAC"
+  }
+  assert {
+    condition     = truenas_vm_device.nic["uplink"].order < truenas_vm_device.nic["lan"].order
+    error_message = "the primary NIC first"
+  }
+}
+
+run "a_derived_mac_is_the_same_on_every_plan_and_keyed_by_the_address" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  assert {
+    condition     = output.macs.primary == join(":", concat(["02"], regexall("..", substr(sha256("192.0.2.10/24/primary"), 0, 10))))
+    error_message = "the primary's MAC: 02 then sha256(address/role)'s first five bytes"
+  }
+  assert {
+    condition     = module.core[0].seed.interfaces == null
+    error_message = "a release without roles is given no interfaces"
+  }
+}
+
+run "the_size_defaults_to_the_releases_recommended" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  assert {
+    condition     = truenas_vm.vm[0].cores == 2 && truenas_vm.vm[0].memory == 4096 && truenas_zvol.disk[0].volsize == 42 * 1073741824
+    error_message = "cpus, memory and the disk: the release's recommended (disk_file.disk_gib)"
+  }
+  assert {
+    condition     = truenas_zvol.disk[0].name == "tank/vms/demo1" && truenas_dataset.staging[0].name == "tank/vms/demo1-staging"
+    error_message = "the zvol and the staging dataset under pool/parent_dataset, named lower-case"
+  }
+}
+
+run "under_the_releases_least_size_is_refused" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  variables {
+    disk_gib = 31
+  }
+  expect_failures = [truenas_zvol.disk, check.size]
+}
+
+run "at_the_releases_least_size_is_planned_with_a_warning" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  variables {
+    disk_gib = 32
+  }
+  expect_failures = [check.size]
+}
+
+run "extra_nics_without_a_primary_role_is_refused" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  variables {
+    extra_nics = { lan = { attach = "br1" } }
+  }
+  expect_failures = [var.extra_nics]
+}
+
+run "a_mac_for_an_unknown_role_is_refused" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  variables {
+    macs = { lan = "02:aa:bb:cc:dd:ee" }
+  }
+  expect_failures = [var.macs]
+}
+
+run "two_roles_sharing_a_mac_are_refused" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  variables {
+    primary_role = "uplink"
+    extra_nics   = { lan = { attach = "br1" } }
+    macs         = { uplink = "02:aa:bb:cc:dd:ee", lan = "02:aa:bb:cc:dd:ee" }
+  }
+  expect_failures = [var.macs]
+}
+
+run "an_ipv6_extra_nic_address_is_refused" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  variables {
+    primary_role = "uplink"
+    extra_nics   = { lan = { attach = "br1", address = "2001:db8::5/64" } }
+  }
+  expect_failures = [var.extra_nics]
+}
+
+run "the_stop_step_records_the_installer_by_its_identity" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  variables {
+    installer = "registry.example.net/ex/ex-installer@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+  }
+  override_resource {
+    target = module.core[0].stowage_vm_seed.vm
+    values = {
+      short_name       = "ex"
+      version          = "2026.12.1"
+      known_hosts_line = "vm-seed-host-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIICzc36zJxWVdRkJrpBjULCBDeG4RTNgtmKaq46v67n+"
+      ctl_path         = "/home/op/.cache/terraform-provider-stowage/installers/2222222222222222222222222222222222222222222222222222222222222222/linux-amd64/ex-stow"
+      user_data        = "#cloud-config\n"
+      meta_data        = "instance-id: demo1\n"
+      disk             = { truenas = { format = "qcow2", image = "r/ex-disk@sha256:ab", os_gib = 22, image_gib = null, disk_gib = 42, cloud_image = null } }
+      disk_file        = { path = "/d/ex.qcow2", format = "qcow2", sha256 = "ab00000000000000000000000000000000000000000000000000000000000000", image_gib = null, disk_gib = 42 }
+      size             = { cpus = { min = 2, recommended = 2 }, memory_mib = { min = 2048, recommended = 4096 }, app_gib = { min = 10, recommended = 20 } }
+    }
+  }
+  assert {
+    condition     = terraform_data.stop[0].input.ctl == "installer:2222222222222222222222222222222222222222222222222222222222222222/ex-stow"
+    error_message = "the stop step's installer: its digest and name in the provider's cache, the same in every operator's state"
+  }
+}
+
+run "the_stop_step_never_records_the_seeds_path" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  assert {
+    condition     = terraform_data.stop[0].input.ctl == "installer:1111111111111111111111111111111111111111111111111111111111111111/ex-stow" && strcontains(terraform_data.stop[0].input.script, "vm truenas stop")
+    error_message = "the stop step records the seed's installer by its identity, whatever path ctl_path names on this machine, beside the stop script itself"
+  }
+}
+
+run "an_extra_nic_with_the_primarys_role_is_refused" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  variables {
+    primary_role = "uplink"
+    extra_nics   = { uplink = { attach = "br1" } }
+  }
+  expect_failures = [var.extra_nics]
+}
+
+run "a_seed_without_an_installer_for_this_machine_is_refused" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  override_resource {
+    target = module.core[0].stowage_vm_seed.vm
+    values = {
+      short_name       = "ex"
+      version          = "2026.12.1"
+      known_hosts_line = "vm-seed-host-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIICzc36zJxWVdRkJrpBjULCBDeG4RTNgtmKaq46v67n+"
+      ctl_path         = null
+      user_data        = "#cloud-config\n"
+      meta_data        = "instance-id: demo1\n"
+      disk             = { truenas = { format = "qcow2", image = "r/ex-disk@sha256:ab", os_gib = 22, image_gib = null, disk_gib = 42, cloud_image = null } }
+      disk_file        = { path = "/d/ex.qcow2", format = "qcow2", sha256 = "ab00000000000000000000000000000000000000000000000000000000000000", image_gib = null, disk_gib = 42 }
+      size             = { cpus = { min = 2, recommended = 2 }, memory_mib = { min = 2048, recommended = 4096 }, app_gib = { min = 10, recommended = 20 } }
+    }
+  }
+  expect_failures = [terraform_data.image]
+}
+
+run "an_empty_primary_role_is_refused" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  variables {
+    primary_role = ""
+  }
+  expect_failures = [var.primary_role]
+}
+
+run "an_upper_case_mac_is_refused" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  variables {
+    macs = { primary = "02:AA:BB:CC:DD:EE" }
+  }
+  expect_failures = [var.macs]
+}
+
+run "a_name_with_a_dash_is_refused" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  variables {
+    name = "demo-1"
+  }
+  expect_failures = [var.name]
+}
+
+run "an_address_without_its_prefix_is_refused" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  variables {
+    address = "192.0.2.10"
+  }
+  expect_failures = [var.address]
+}
+
+run "power_other_than_on_or_off_is_refused" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  variables {
+    power = "stopped"
+  }
+  expect_failures = [var.power]
+}
+
+# ---------------------------------------------------------------- one box, from reserved on
+
+run "reserved" {
+  command = apply
+  module {
+    source = "./modules/truenas"
+  }
+  variables {
+    make = false
+  }
+  assert {
+    condition     = length(module.core) == 0 && length(truenas_vm.vm) == 0 && length(truenas_zvol.disk) == 0 && length(truenas_dataset.staging) == 0 && length(terraform_data.seed) == 0
+    error_message = "reserved: no seed, storage, VM or install"
+  }
+  assert {
+    condition     = output.box.made == false && output.box.address == "192.0.2.10" && output.box.server == null && length(output.box.remake) == 0 && output.box.names == tolist(["console.demo.example.net"])
+    error_message = "reserved: made false, its address and names, nothing to power or remake"
+  }
+  assert {
+    condition     = sort(keys(output.box)) == sort(["made", "address", "user", "host_key_line", "short_name", "version", "names", "ctl_path", "server", "remake"])
+    error_message = "box: the contract's ten keys, reserved too"
+  }
+}
+
+# Made with power off: the first boot starts it anyway, so the install runs.
+run "made" {
+  command = apply
+  module {
+    source = "./modules/truenas"
+  }
+  variables {
+    power = "off"
+  }
+  assert {
+    condition     = output.box.made && output.box.address == "192.0.2.10" && output.box.short_name == "ex" && output.box.ctl_path == "tests/fixtures/fake-stow"
+    error_message = "made: at the given address"
+  }
+  assert {
+    condition     = output.box.server == "module.app.truenas_vm_power.vm[0]"
+    error_message = "box.server: the VM's power, under self_address"
+  }
+  assert {
+    condition = toset(output.box.remake) == toset([
+      "module.app.truenas_vm_power.vm[0]",
+      "module.app.terraform_data.first_boot[0]",
+      "module.app.truenas_zvol.disk[0]",
+      "module.app.terraform_data.image[0]",
+      "module.app.terraform_data.seed[0]",
+      "module.app.truenas_vm.vm[0]",
+      "module.app.truenas_vm_device.disk[0]",
+      "module.app.truenas_vm_device.seed[0]",
+      "module.app.terraform_data.stop[0]",
+      "module.app.truenas_vm_device.nic[\"primary\"]",
+      "terraform_data.created",
+      "module.app.module.core[0].stowage_vm_install.vm",
+      "module.app.module.core[0].stowage_vm_seed.vm",
+      "module.app.module.core[0].terraform_data.disk_dir[0]",
+    ])
+    error_message = "box.remake: everything made for the VM but the staging dataset, the root's gate, the core's install, seed and disk directory"
+  }
+  assert {
+    condition     = !anytrue([for a in output.box.remake : strcontains(a, "truenas_dataset")])
+    error_message = "box.remake never holds the staging dataset"
+  }
+  assert {
+    condition     = truenas_vm_power.vm[0].running
+    error_message = "a VM made with power off is started for its first install"
+  }
+  assert {
+    condition     = module.core[0].seed.meta_data == "instance-id: demo1\n" && terraform_data.seed[0].output == "/mnt/tank/vms/demo1-staging/seed-${substr(sha256(module.core[0].seed.id), 0, 16)}.iso"
+    error_message = "the seed ISO: on the staging dataset, named by the seed's id"
+  }
+  assert {
+    condition     = jsondecode(truenas_vm_device.seed[0].attributes).path == terraform_data.seed[0].output && jsondecode(truenas_vm_device.disk[0].attributes).path == "/dev/zvol/tank/vms/demo1"
+    error_message = "the CD-ROM is the seed ISO, the disk the zvol"
+  }
+  assert {
+    condition     = terraform_data.stop[0].input.ctl == "installer:1111111111111111111111111111111111111111111111111111111111111111/ex-stow" && terraform_data.stop[0].input.vm_id == "7"
+    error_message = "the stop step holds its program and the VM's id, for the destroy"
+  }
+  assert {
+    condition     = output.install_power == "on"
+    error_message = "made with power off: the install records on, its first boot running"
+  }
+}
+
+run "a_second_after_the_create" {
+  command = apply
+  module {
+    source = "./tests/wait"
+  }
+}
+
+# Power, as stowage-deploy plans it (-refresh=false).
+run "powered_off" {
+  command = apply
+  module {
+    source = "./modules/truenas"
+  }
+  plan_options {
+    refresh = false
+  }
+  variables {
+    power = "off"
+  }
+  assert {
+    condition     = !truenas_vm_power.vm[0].running && truenas_vm.vm[0].autostart
+    error_message = "power off stops the VM, autostart unchanged"
+  }
+  assert {
+    condition     = output.box.made && output.box.server == "module.app.truenas_vm_power.vm[0]" && length(output.box.remake) == 14
+    error_message = "power off leaves the box as it was"
+  }
+  assert {
+    condition     = output.install_power == "off"
+    error_message = "powered off: the install records off"
+  }
+}
+
+run "powered_on" {
+  command = apply
+  module {
+    source = "./modules/truenas"
+  }
+  plan_options {
+    refresh = false
+  }
+  assert {
+    condition     = truenas_vm_power.vm[0].running
+    error_message = "power on starts the VM again"
+  }
+  assert {
+    condition     = output.install_power == "on"
+    error_message = "powered on: the install records on"
+  }
+}
+
+# A restore of a box powered off: `-replace` of every address of box.remake (the root's gate aside:
+# none here) with the box's export. The new first boot starts the VM for the install.
+run "restored" {
+  command = apply
+  module {
+    source = "./modules/truenas"
+  }
+  plan_options {
+    replace = [
+      truenas_vm_power.vm[0],
+      terraform_data.first_boot[0],
+      truenas_zvol.disk[0],
+      terraform_data.image[0],
+      terraform_data.seed[0],
+      truenas_vm.vm[0],
+      truenas_vm_device.disk[0],
+      truenas_vm_device.seed[0],
+      terraform_data.stop[0],
+      truenas_vm_device.nic["primary"],
+      module.core[0].stowage_vm_install.vm,
+      module.core[0].stowage_vm_seed.vm,
+      module.core[0].terraform_data.disk_dir[0],
+    ]
+  }
+  variables {
+    power           = "off"
+    restore_pending = true
+    secrets_export  = "export: true\nproject: ex\n"
+  }
+  assert {
+    condition     = output.box.address == "192.0.2.10" && output.macs.primary == join(":", concat(["02"], regexall("..", substr(sha256("192.0.2.10/24/primary"), 0, 10))))
+    error_message = "a restore keeps the address and the MAC"
+  }
+  assert {
+    condition     = truenas_vm_power.vm[0].running
+    error_message = "a restore's first boot starts the VM, power off or not"
+  }
+  assert {
+    condition     = output.install_power == "on"
+    error_message = "a restore while off: the install records on, its first boot running"
+  }
+}
+
+run "a_second_after_the_restore" {
+  command = apply
+  module {
+    source = "./tests/wait"
+  }
+}
+
+# The apply that ends a restore of a box powered off: its first boot over, the server stops and
+# the install records off, in place.
+run "the_end_of_a_restore_while_off" {
+  command = apply
+  module {
+    source = "./modules/truenas"
+  }
+  plan_options {
+    refresh = false
+  }
+  variables {
+    power = "off"
+  }
+  assert {
+    condition     = !truenas_vm_power.vm[0].running
+    error_message = "the end of a restore while off stops the server"
+  }
+  assert {
+    condition     = output.install_power == "off"
+    error_message = "the end of a restore while off: the install records off"
+  }
+}
+
+# The seed is made once: a NIC added after it is not in the seed, and refused.
+run "a_nic_not_in_the_seed_is_refused" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  variables {
+    primary_role = "uplink"
+  }
+  expect_failures = [truenas_zvol.disk, terraform_data.nics_made]
+}
+
+run "an_address_not_in_the_seed_is_refused" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  variables {
+    address = "192.0.2.11/24"
+  }
+  expect_failures = [truenas_zvol.disk, terraform_data.nics_made]
+}
+
+run "a_bridge_changed_after_the_create_is_refused" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  variables {
+    attach = "br9"
+  }
+  expect_failures = [terraform_data.nics_made]
+}
+
+run "a_mac_changed_after_the_create_is_refused" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  variables {
+    macs = { primary = "02:aa:bb:cc:dd:ee" }
+  }
+  expect_failures = [terraform_data.nics_made]
+}
+
+# The seed is made once: a later installer leaves it, and the stop step records the seed's
+# installer, the one the provider caches for this VM, never the later one.
+run "a_later_installer_leaves_the_stop_step_on_the_seeds" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  variables {
+    installer = "registry.example.net/ex/ex-installer@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+  }
+  assert {
+    condition     = terraform_data.stop[0].input.ctl == "installer:1111111111111111111111111111111111111111111111111111111111111111/ex-stow"
+    error_message = "the stop step: the seed's installer, which a later installer does not change"
+  }
+}

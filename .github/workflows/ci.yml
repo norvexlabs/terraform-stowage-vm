@@ -1,0 +1,55 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TOFU_VERSION: 1.13.11
+      # tofu_1.13.11_linux_amd64.tar.gz in OpenTofu's signed SHA256SUMS of that release.
+      TOFU_SHA256: a1a6709a90d0e83a8ad8108df9a1aeec7e9d33127670e5a4ccbe244125a79e44
+      # The stowage provider's release the module requires (versions.tf), and its release key.
+      # This job fails until that release is published: the module is published after it.
+      PROVIDER_VERSION: 0.14.0
+      PROVIDER_KEY_FPR: 686D3351040F9F4463D9D3AC0C705E9BAA4F4981
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: OpenTofu, checked against its pinned checksum
+        run: |
+          set -eu
+          d=$(mktemp -d)
+          curl -fsSLo "$d/tofu.tar.gz" "https://github.com/opentofu/opentofu/releases/download/v${TOFU_VERSION}/tofu_${TOFU_VERSION}_linux_amd64.tar.gz"
+          echo "${TOFU_SHA256}  $d/tofu.tar.gz" | sha256sum --check
+          mkdir -p "$HOME/.local/bin"
+          tar -xzf "$d/tofu.tar.gz" -C "$HOME/.local/bin" tofu
+          echo "$HOME/.local/bin" >>"$GITHUB_PATH"
+      - name: The stowage provider's signed release, in OpenTofu's local mirror
+        run: |
+          set -eu
+          v=$PROVIDER_VERSION platform=linux_amd64
+          base=https://github.com/norvexlabs/terraform-provider-stowage/releases/download/v$v
+          d=$(mktemp -d)
+          cd "$d"
+          curl -fsSLO "$base/terraform-provider-stowage_${v}_${platform}.zip"
+          curl -fsSLO "$base/terraform-provider-stowage_${v}_SHA256SUMS"
+          curl -fsSLO "$base/terraform-provider-stowage_${v}_SHA256SUMS.sig"
+          curl -fsSLO "https://raw.githubusercontent.com/norvexlabs/terraform-provider-stowage/v$v/keys/norvexlabs-gpg-public.asc"
+          [ "$(gpg --show-keys --with-colons norvexlabs-gpg-public.asc | awk -F: '$1=="pub"{n++} $1=="fpr"&&!f{f=$10} END{print n, f}')" = "1 $PROVIDER_KEY_FPR" ] ||
+            { echo "norvexlabs-gpg-public.asc is not the release key alone" >&2; exit 1; }
+          gpg --dearmor <norvexlabs-gpg-public.asc >release-key.gpg
+          gpgv --keyring ./release-key.gpg "terraform-provider-stowage_${v}_SHA256SUMS.sig" "terraform-provider-stowage_${v}_SHA256SUMS"
+          grep "_${platform}.zip\$" "terraform-provider-stowage_${v}_SHA256SUMS" | sha256sum --check
+          mkdir -p "$HOME/.terraform.d/plugins/registry.opentofu.org/norvexlabs/stowage"
+          cp "terraform-provider-stowage_${v}_${platform}.zip" "$HOME/.terraform.d/plugins/registry.opentofu.org/norvexlabs/stowage/"
+      - name: The steps' tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xorriso
+      # fmt, tofu test (mocked providers), each example's validate, the shell steps. Nothing live,
+      # and no stack-sync: it needs a Stowage checkout.
+      - run: make check

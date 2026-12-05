@@ -1,0 +1,18 @@
+#!/bin/sh
+# The release's installer as modules/truenas's steps run it, offline: `vm truenas
+# import-image|seed|stop`, each refused unless the module gives it the environment Stowage's step
+# reads (TRUENAS_ENDPOINT and TRUENAS_API_KEY are inherited from the operator's, never given).
+set -eu
+[ "$#" -eq 3 ] && [ "$1 $2" = "vm truenas" ] || { echo "fake-stow: not a truenas step: $*" >&2; exit 1; }
+step=$3
+need() {
+	for v; do
+		eval "[ -n \"\${$v:-}\" ]" || { echo "fake-stow $step: $v is not set" >&2; exit 1; }
+	done
+}
+case $step in
+import-image) need IMAGE IMAGE_SHA256 STAGING_DIR ZVOL TRUENAS_INSECURE_SKIP_VERIFY ;;
+seed) need SEED SEED_PATH TRUENAS_INSECURE_SKIP_VERIFY ;;
+stop) need VM_ID TRUENAS_INSECURE_SKIP_VERIFY ;;
+*) echo "fake-stow: unknown step $step" >&2; exit 1 ;;
+esac
