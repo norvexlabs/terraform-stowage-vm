@@ -582,6 +582,10 @@ cosign verify ghcr.io/norvexlabs/terraform-stowage-vm@sha256:… \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
+The signature's key is ECDSA P-256 (SHA-256): `cosign sign` signs an OCI reference with an
+ephemeral P-256 key and offers no other, while Stowage's and stowage-deploy's release checksums are
+signed with P-384 (`cosign sign-blob`). `cosign verify` checks either alike.
+
 Inside the package, the README's links to `examples/` and `tests/` resolve only in the
 repository.
 
