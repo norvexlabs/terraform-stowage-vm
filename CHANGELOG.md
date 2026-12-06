@@ -3,7 +3,7 @@
 The modules' releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [SemVer](https://semver.org/).
 
-## [0.2.1]
+## [0.2.1] - 2026-12-06
 
 ### Changed
 
