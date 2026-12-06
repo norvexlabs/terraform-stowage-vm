@@ -21,7 +21,7 @@ locals {
 resource "scaleway_instance_ip" "v4" {
   type = "routed_ipv4"
   zone = var.zone
-  tags = var.tags
+  tags = local.tags
   lifecycle {
     precondition {
       condition     = var.gate == null || var.gate != ""
@@ -35,7 +35,7 @@ resource "scaleway_instance_ip" "v6" {
   count = var.ipv6 ? 1 : 0
   type  = "routed_ipv6"
   zone  = var.zone
-  tags  = var.tags
+  tags  = local.tags
   lifecycle {
     precondition {
       condition     = var.gate == null || var.gate != ""
@@ -208,6 +208,15 @@ resource "terraform_data" "state_key" {
   input = var.name
 }
 
+# Scaleway's provider reads an empty tag list back as null (an inconsistent result after apply),
+# and S3 refuses an object tag without a value: no tags is null, never [], and each object tag is
+# the tag itself with the value "true". The block snapshot's update sends an empty list for a null
+# one, so a change to no tags clears its tags. Each tag once: the API keeps a tag once.
+locals {
+  tags        = length(var.tags) > 0 ? distinct(var.tags) : null
+  object_tags = length(var.tags) > 0 ? { for t in distinct(var.tags) : t => "true" } : null
+}
+
 locals {
   image_tag = local.register ? "${substr(local.seed.disk_file.sha256, 0, 12)}-${substr(replace(terraform_data.state_key[0].id, "-", ""), 0, 8)}" : ""
 }
@@ -220,7 +229,7 @@ resource "scaleway_object" "disk" {
   file       = local.seed.disk_file.path
   hash       = local.seed.disk_file.sha256
   visibility = "private"
-  tags       = { for t in var.tags : t => "" }
+  tags       = local.object_tags
 
   timeouts {
     create = "60m"
@@ -231,6 +240,12 @@ resource "scaleway_object" "disk" {
       condition     = var.bucket != ""
       error_message = "bucket: an Object Storage bucket in ${local.region}, to register the release's disk (or give image_id)."
     }
+    # Object Storage's tagging limits, checked at plan: refused at the upload, the box's addresses
+    # and security group would already be made.
+    precondition {
+      condition     = length(distinct(var.tags)) <= 10 && alltrue([for t in var.tags : can(regex("^[\\p{L}\\p{N} +\\-=._:/@]{1,128}$", t))])
+      error_message = "tags: at most 10, each 1 to 128 letters, digits, spaces or + - = . _ : / @ (Object Storage's object tags, which the uploaded disk carries)."
+    }
   }
 
   depends_on = [terraform_data.size]
@@ -240,7 +255,7 @@ resource "scaleway_block_snapshot" "disk" {
   count = local.register ? 1 : 0
   name  = "${var.name}-${local.image_tag}"
   zone  = var.zone
-  tags  = var.tags
+  tags  = local.tags
 
   import {
     bucket = scaleway_object.disk[0].bucket
@@ -258,7 +273,7 @@ resource "scaleway_instance_image" "disk" {
   zone           = var.zone
   root_volume_id = scaleway_block_snapshot.disk[0].id
   architecture   = "x86_64"
-  tags           = var.tags
+  tags           = local.tags
 }
 
 # The image the release's ship published in the zone (its name the seed's disk.scaleway.cloud_image).
@@ -300,7 +315,7 @@ resource "scaleway_instance_security_group" "vm" {
   stateful                = true
   inbound_default_policy  = "drop"
   outbound_default_policy = "accept"
-  tags                    = var.tags
+  tags                    = local.tags
 
   dynamic "inbound_rule" {
     for_each = var.ssh_sources
@@ -335,7 +350,7 @@ resource "scaleway_instance_server" "vm" {
   # a routed IPv4.
   ip_ids            = concat([scaleway_instance_ip.v4.id], scaleway_instance_ip.v6[*].id)
   security_group_id = scaleway_instance_security_group.vm[0].id
-  tags              = var.tags
+  tags              = local.tags
 
   # Scaleway sizes volumes in GB (10^9 bytes), the release in GiB: rounded up.
   root_volume {

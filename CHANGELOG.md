@@ -3,6 +3,15 @@
 The modules' releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [SemVer](https://semver.org/).
 
+## [0.2.1]
+
+### Fixed
+
+- modules/scaleway registers a release's disk with any `tags`: with tags, each tag of the uploaded
+  disk object has the value `true` (Object Storage refused a tag without a value); with none, no
+  resource is sent an empty tag list (the Scaleway provider read it back as null, failing the
+  apply after the snapshot was made).
+
 ## [0.2.0] - 2026-12-05
 
 ### Added

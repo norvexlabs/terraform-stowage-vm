@@ -142,8 +142,84 @@ run "the_registered_image_and_its_upload_are_tagged" {
     source = "./modules/scaleway"
   }
   assert {
-    condition     = scaleway_object.disk[0].tags == tomap({ demo = "" }) && scaleway_block_snapshot.disk[0].tags == tolist(["demo"]) && scaleway_instance_image.disk[0].tags == tolist(["demo"])
-    error_message = "tags: on the upload (a map), the snapshot and the image"
+    condition     = scaleway_object.disk[0].tags == tomap({ demo = "true" }) && scaleway_block_snapshot.disk[0].tags == tolist(["demo"]) && scaleway_instance_image.disk[0].tags == tolist(["demo"])
+    error_message = "tags: on the upload (a map, each tag valued: S3 refuses an empty value), the snapshot and the image"
+  }
+  assert {
+    condition     = scaleway_instance_ip.v4.tags == tolist(["demo"]) && scaleway_instance_security_group.vm[0].tags == tolist(["demo"]) && scaleway_instance_server.vm[0].tags == tolist(["demo"])
+    error_message = "tags: on the IP, the security group and the server"
+  }
+}
+
+run "a_tag_object_storage_refuses_is_refused_at_plan" {
+  command = plan
+  module {
+    source = "./modules/scaleway"
+  }
+  variables {
+    tags = ["a#b"]
+  }
+  expect_failures = [scaleway_object.disk]
+}
+
+run "a_tag_of_129_characters_is_refused_at_plan" {
+  command = plan
+  module {
+    source = "./modules/scaleway"
+  }
+  variables {
+    tags = [join("", [for i in range(129) : "a"])]
+  }
+  expect_failures = [scaleway_object.disk]
+}
+
+# Ten distinct tags (one given twice) and one of 128 characters: the limits' accepted side, each
+# tag sent once.
+run "ten_tags_a_repeat_and_128_characters_are_planned" {
+  command = plan
+  module {
+    source = "./modules/scaleway"
+  }
+  variables {
+    tags = ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", join("", [for i in range(128) : "a"]), "t1"]
+  }
+  assert {
+    condition     = length(scaleway_object.disk[0].tags) == 10 && scaleway_object.disk[0].tags["t1"] == "true" && length(scaleway_block_snapshot.disk[0].tags) == 10 && length(scaleway_instance_image.disk[0].tags) == 10 && length(scaleway_instance_ip.v4.tags) == 10 && length(scaleway_instance_security_group.vm[0].tags) == 10 && length(scaleway_instance_server.vm[0].tags) == 10
+    error_message = "ten distinct tags, one repeated, one of 128 characters: planned, each tag once on every resource"
+  }
+}
+
+run "eleven_tags_are_refused_at_plan" {
+  command = plan
+  module {
+    source = "./modules/scaleway"
+  }
+  variables {
+    tags = ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10", "t11"]
+  }
+  expect_failures = [scaleway_object.disk]
+}
+
+# Scaleway's provider reads [] back as null (an inconsistent result after apply): the module sends
+# null for no tags. A mocked plan: what the real provider then does is the module's live proof.
+run "no_tags_are_null_never_an_empty_list" {
+  command = plan
+  module {
+    source = "./modules/scaleway"
+  }
+  variables {
+    tags = []
+  }
+  assert {
+    condition = alltrue([
+      scaleway_object.disk[0].tags == null,
+      scaleway_block_snapshot.disk[0].tags == null,
+      scaleway_instance_image.disk[0].tags == null,
+      scaleway_instance_ip.v4.tags == null,
+      scaleway_instance_security_group.vm[0].tags == null,
+      scaleway_instance_server.vm[0].tags == null,
+    ])
+    error_message = "tags = []: every resource's tags null, never an empty list or map"
   }
 }
 

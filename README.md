@@ -218,7 +218,7 @@ The root contract's names where it has one. Ephemeral inputs are never in state 
 | `bucket` | string | `""` | with `image_id` empty: register the disk through this bucket (zone's region); empty: the published image |
 | `disk_dir` | string | `~/.cache/terraform-stowage-vm/disks` | where the disk is written before its upload |
 | `port_sources` | map(list(string)) | `{}` | `<tcp\|udp>/<port>` (no leading zeros) → sources: narrows, closes (`[]`) or opens a port over the seed's |
-| `tags` | list(string) | `[]` | tags on the IPs, security group, server, snapshot and image, and on the upload (as keys) |
+| `tags` | list(string) | `[]` | tags on the IPs, security group, server, snapshot and image, and on the upload (each a key valued `true`: at most 10, each 1 to 128 letters, digits, spaces or `+ - = . _ : / @`) |
 | `gate` | string | null | a value (the root's create gate's id) everything is made after |
 | `remake_extra` | list(string) | `[]` | the root's own addresses a restore replaces too (the gate) |
 | `installer` | string | required | the box's installer by digest (`installers[<box>]`) |
