@@ -3,7 +3,7 @@
 Shared OpenTofu modules that make one Stowage release run as one VM (a **box**) and output it
 in the shape stowage-deploy's root contract (v1) needs. Every product root composes its boxes
 from these modules instead of keeping its own copy. Built on the `norvexlabs/stowage` provider
-0.14.0.
+0.15.0.
 
 ## The stack, end to end
 
@@ -76,7 +76,7 @@ repeated with `for_each`. A root that gives two boxes different registries passe
 provider (`providers = { stowage = stowage.icar }`).
 
 The provider is in no registry yet. Install its signed release into OpenTofu's local mirror
-(`~/.terraform.d/plugins/registry.opentofu.org/norvexlabs/stowage/0.14.0/<os>_<arch>/`).
+(`~/.terraform.d/plugins/registry.opentofu.org/norvexlabs/stowage/0.15.0/<os>_<arch>/`).
 
 ## The `self_address` convention
 
@@ -171,7 +171,9 @@ box's `secrets_export`. Then:
   reaches the new VM by the new seed's one-time key;
 - `restore_object` loads the backup.
 
-A kit or `given` beside the export is refused (contract rule 8). `kit_wo_version` counts at a
+A kit or `given` beside the export is refused (contract rule 8). A `byo` box (`tls = "byo"`) is
+made again the same way: its export brings the certificate, key and CA, when it was taken from a
+release built with Stowage 0.59.0 or later and the new seed's release is one too. `kit_wo_version` counts at a
 create alone (`ignore_changes`), so the ordinary apply that ends a restore (`restore_pending =
 false`) shows no install change for it.
 
@@ -524,7 +526,7 @@ The core's release and install inputs as in `modules/scaleway` (from `installer`
 
 - **One install** carries a kit (`kit`), given material (`given`) or neither: the provider refuses
   a kit beside given material once both are known (provider 0.14.0; 0.13.0 refuses them whenever
-  either is unknown, as a module's inputs are under `tofu validate`, so this module needs 0.14.0).
+  either is unknown, as a module's inputs are under `tofu validate`, so this module needs 0.14.0 or later).
 - **The stop step's installer** is recorded as `installer:<digest>/<short>-stow`: the seed's
   `installer` digest (its 64 hex digits, after `@sha256:`) and its `short_name`, the directory and
   program [`stowage_vm_seed`'s `ctl_path`](https://github.com/norvexlabs/terraform-provider-stowage/blob/main/docs/resources/vm_seed.md)
@@ -609,13 +611,13 @@ at the tests' destroys, and finds it there as it finds a real one (Linux alone: 
 step reads `~/Library/Caches`). A bare `tofu test` fails at that destroy.
 
 The examples' `.terraform.lock.hcl` files hold the cloud providers' checksums (linux and darwin,
-amd64 and arm64). The stowage provider's 0.14.0 are written there from its release (its zips,
+amd64 and arm64). The stowage provider's 0.15.0 are written there from its release (its zips,
 checked with `gpgv` against the release key), never from a local build. `make validate` runs on a
 copy of the tree under `.terraform/validate/` (`rsync`), so `init` never changes a tracked lock
 file.
 
 CI (`.github/workflows/ci.yml`, on every push and pull request) runs `make check` with OpenTofu
-1.13.11 and the stowage provider's signed 0.14.0 release in OpenTofu's local mirror, its `SHA256SUMS`
+1.13.11 and the stowage provider's signed 0.15.0 release in OpenTofu's local mirror, its `SHA256SUMS`
 checked with `gpgv` against the release key alone. It runs nothing live.
 
 The tests cover:

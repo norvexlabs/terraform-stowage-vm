@@ -153,6 +153,24 @@ run "a_restore_waits_for_the_export_and_expects_no_kit" {
   }
 }
 
+# A byo box made again: its seed waits for the export in the byo mode, the export bringing the
+# certificate (the provider plans it from 0.15.0).
+run "a_byo_restore_waits_for_the_export_in_its_mode" {
+  command = plan
+  plan_options {
+    replace = [stowage_vm_seed.vm, stowage_vm_install.vm, terraform_data.disk_dir[0]]
+  }
+  variables {
+    restore_pending = true
+    secrets_export  = "export: true\nproject: ex\n"
+    tls             = "byo"
+  }
+  assert {
+    condition     = stowage_vm_seed.vm.await_secrets == true && stowage_vm_seed.vm.tls == "byo"
+    error_message = "a byo restore: the seed waits for the export, in the byo mode"
+  }
+}
+
 # The ordinary apply that ends a restore (restore_pending false): the install records no change
 # of kit_wo_version, which counts at a create alone.
 run "the_end_of_a_restore_changes_no_kit_version" {

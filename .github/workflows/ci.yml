@@ -16,7 +16,7 @@ jobs:
       TOFU_SHA256: a1a6709a90d0e83a8ad8108df9a1aeec7e9d33127670e5a4ccbe244125a79e44
       # The stowage provider's release the module requires (versions.tf), and its release key.
       # This job fails until that release is published: the module is published after it.
-      PROVIDER_VERSION: 0.14.0
+      PROVIDER_VERSION: 0.15.0
       PROVIDER_KEY_FPR: 686D3351040F9F4463D9D3AC0C705E9BAA4F4981
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

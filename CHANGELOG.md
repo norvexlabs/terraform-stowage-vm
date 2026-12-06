@@ -5,6 +5,12 @@ follow [SemVer](https://semver.org/).
 
 ## [0.2.1]
 
+### Changed
+
+- The modules need provider 0.15.0 (`~> 0.15.0`): a restore of a `byo` box (`tls = "byo"`) is
+  planned, its export bringing the certificate (an export from a release built with Stowage 0.59.0
+  or later).
+
 ### Fixed
 
 - modules/scaleway registers a release's disk with any `tags`: with tags, each tag of the uploaded
