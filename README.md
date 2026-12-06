@@ -5,13 +5,15 @@ in the shape stowage-deploy's root contract (v1) needs. Every product root compo
 from these modules instead of keeping its own copy. Built on the `norvexlabs/stowage` provider
 0.14.0.
 
-## Its place in the stack
+## The stack, end to end
 
-terraform-stowage-vm is the one-box layer: one Stowage release as one VM on one cloud. It makes
-the cloud's resources from the provider's `stowage_vm_seed` and installs the release with
-`stowage_vm_install`, so a product's root composes its boxes instead of keeping its own copy. It
-hands each box on as its `box` output, which stowage-deploy's root contract reads. The whole
-stack, Stowage to stowage-deploy, is drawn in [Stowage's README](https://github.com/norvexlabs/stowage#the-stack-end-to-end).
+<p align="center"><a href="https://github.com/norvexlabs/stowage"><img src="docs/img/stack-1.svg" alt="1. Stowage, package and run: builds a product once, signs it and publishes it; its installer runs it on Docker, Kubernetes or a VM, and keeps caring for it" width="210"></a><a href="https://github.com/norvexlabs/terraform-provider-stowage"><img src="docs/img/stack-2.svg" alt="2. OpenTofu provider, declare it: makes an install part of your infrastructure code, beside the machine or cluster it runs on" width="210"></a><a href="https://github.com/norvexlabs/terraform-stowage-vm"><img src="docs/img/stack-3.svg" alt="3. VM module, one machine (you are here): turns a product into one ready VM on a cloud, written once for every product and every cloud" width="210"></a><a href="https://github.com/norvexlabs/stowage-deploy"><img src="docs/img/stack-4.svg" alt="4. stowage-deploy, whole stacks: deploys several products together from one command, then backs them up, upgrades and restores them" width="172"></a><br><sub>Each box links to its project. Use only what you need: each project works alone, on top of the ones before it.</sub></p>
+
+**terraform-stowage-vm is the one-machine layer.** It makes one Stowage release run as one VM (a
+**box**) on one cloud: Scaleway, TrueNAS SCALE or vSphere. It builds the cloud's resources from
+the provider's `stowage_vm_seed` and installs the release with `stowage_vm_install`, so a
+product's roots compose their boxes instead of each keeping its own copy. It hands each box on as
+its `box` output, the shape stowage-deploy's root contract reads.
 
 ## Layout
 
