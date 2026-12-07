@@ -3,6 +3,18 @@
 The modules' releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [SemVer](https://semver.org/).
 
+## [0.2.2]
+
+### Changed
+
+- The modules need provider 0.15.1 (`~> 0.15.1`): a root pinning the provider exactly moves its pin
+  and lock to 0.15.1 with the module. A restore a create left pending is retried before an
+  upgrade, rollback or NIC attach of the same apply.
+- A box whose release's readiness hangs on its data is made again from its export only from a
+  release built with Stowage 0.59.2 or later (README, Restore). Releases built with Stowage
+  0.59.2 also no longer leave a VM's first boot in its recovery system; a VM left there is made
+  again from such a release (the modules change nothing for it).
+
 ## [0.2.1] - 2026-12-06
 
 ### Changed

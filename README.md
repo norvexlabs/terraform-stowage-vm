@@ -3,7 +3,7 @@
 Shared OpenTofu modules that make one Stowage release run as one VM (a **box**) and output it
 in the shape stowage-deploy's root contract (v1) needs. Every product root composes its boxes
 from these modules instead of keeping its own copy. Built on the `norvexlabs/stowage` provider
-0.15.0.
+0.15.1.
 
 ## The stack, end to end
 
@@ -76,7 +76,7 @@ repeated with `for_each`. A root that gives two boxes different registries passe
 provider (`providers = { stowage = stowage.icar }`).
 
 The provider is in no registry yet. Install its signed release into OpenTofu's local mirror
-(`~/.terraform.d/plugins/registry.opentofu.org/norvexlabs/stowage/0.15.0/<os>_<arch>/`).
+(`~/.terraform.d/plugins/registry.opentofu.org/norvexlabs/stowage/0.15.1/<os>_<arch>/`).
 
 ## The `self_address` convention
 
@@ -170,6 +170,12 @@ box's `secrets_export`. Then:
 - the install takes the export as `secrets_wo`, expects no kit (`kit_wo_version` null), and
   reaches the new VM by the new seed's one-time key;
 - `restore_object` loads the backup.
+
+When the release's readiness hangs on data the backup brings, make the box again from a release
+built with Stowage 0.59.2 or later: its install waits for no readiness until the restore has run
+(an older one's install never becomes ready). A restore a create left pending (it failed, or was
+cut) is retried by the next apply before an upgrade, rollback or NIC attach of that apply
+(provider 0.15.1).
 
 A kit or `given` beside the export is refused (contract rule 8). A `byo` box (`tls = "byo"`) is
 made again the same way: its export brings the certificate, key and CA, when it was taken from a
@@ -611,13 +617,13 @@ at the tests' destroys, and finds it there as it finds a real one (Linux alone: 
 step reads `~/Library/Caches`). A bare `tofu test` fails at that destroy.
 
 The examples' `.terraform.lock.hcl` files hold the cloud providers' checksums (linux and darwin,
-amd64 and arm64). The stowage provider's 0.15.0 are written there from its release (its zips,
+amd64 and arm64). The stowage provider's 0.15.1 are written there from its release (its zips,
 checked with `gpgv` against the release key), never from a local build. `make validate` runs on a
 copy of the tree under `.terraform/validate/` (`rsync`), so `init` never changes a tracked lock
 file.
 
 CI (`.github/workflows/ci.yml`, on every push and pull request) runs `make check` with OpenTofu
-1.13.11 and the stowage provider's signed 0.15.0 release in OpenTofu's local mirror, its `SHA256SUMS`
+1.13.11 and the stowage provider's signed 0.15.1 release in OpenTofu's local mirror, its `SHA256SUMS`
 checked with `gpgv` against the release key alone. It runs nothing live.
 
 The tests cover:
