@@ -2,12 +2,13 @@
 # (static, out of every DHCP pool): a restore keeps it. Once made (make): the core's seed, its disk
 # written as the release's OVA and its NoCloud seed built as an ISO on this machine; the ISO
 # uploaded to the datastore, the VM deployed from the OVA with its disk grown, its NICs by role and
-# the ISO on its CD-ROM, by vmware/vsphere; and the core's install.
+# the ISO on its CD-ROM, by vmware/vsphere; the VM's power; and the core's install.
 #
-# vmware/vsphere declares no VM power (power_state is read-only): the VM is powered on by its
-# deployment and stays on. `power` is on alone (variables.tf refuses off), and the install records
-# on. vSphere shuts the guest down itself where a change or the destroy needs it
-# (shutdown_wait_timeout, then force_power_off).
+# vmware/vsphere cannot power a VM off (power_state is read-only) and its update of a VM powers it
+# on: the power is stowage_vm_power's, which runs a release's installer on this machine
+# (`<short>-stow vm vsphere power`: power_ctl_path, else the seed's ctl_path). A change of the VM
+# while it is off boots it (vmware/vsphere's update), and the same apply powers it off again: the
+# power is made again after any update of the VM (replace_triggered_by).
 
 locals {
   hostname = coalesce(var.hostname, lower(var.name))
@@ -77,13 +78,15 @@ data "vsphere_network" "nic" {
 # ---------------------------------------------------------------- made: the core
 
 locals {
-  # What a power change would name (box.server), and what a restore replaces here: the VM, the seed
-  # ISO's build, its upload and the removal of its local copy. The core adds its seed, install and
-  # disk directory. A new seed is a new ISO and a new VM: each is listed, so a restore's plan
-  # destroys nothing outside box.remake.
-  server_address = "${var.self_address}.vsphere_virtual_machine.vm[0]"
+  # What a power change changes (box.server), and what a restore replaces here: the power, the
+  # first-boot record, the VM, the seed ISO's build, its upload and the removal of its local copy.
+  # The core adds its seed, install and disk directory. A new seed is a new ISO and a new VM: each is
+  # listed, so a restore's plan destroys nothing outside box.remake.
+  server_address = "${var.self_address}.stowage_vm_power.vm[0]"
   remake_vsphere = [
     local.server_address,
+    "${var.self_address}.terraform_data.first_boot[0]",
+    "${var.self_address}.vsphere_virtual_machine.vm[0]",
     "${var.self_address}.terraform_data.seed[0]",
     "${var.self_address}.vsphere_file.seed[0]",
     "${var.self_address}.terraform_data.seed_uploaded[0]",
@@ -97,9 +100,9 @@ module "core" {
   self_address   = "${var.self_address}.module.core[0]"
   platform       = "vmware"
   address        = local.host
-  server_id      = vsphere_virtual_machine.vm[0].id
+  server_id      = stowage_vm_power.vm[0].id
   server_address = local.server_address
-  power          = "on"
+  power          = local.running ? "on" : "off"
   remake_extra   = concat(local.remake_vsphere, var.remake_extra)
   gate           = var.gate
   disk_dir       = var.disk_dir
@@ -141,6 +144,14 @@ module "core" {
 
 locals {
   seed = var.make ? module.core[0].seed : null
+  # The installer stowage_vm_power runs: power_ctl_path (`~` expanded), else the seed's (the first
+  # release's: the seed is made once). "-" when neither names one (the seed's is null on a machine
+  # without the provider's user cache directory): refused by stowage_vm_power's precondition before
+  # the provider reads it, never a missing argument.
+  ctl_path = var.make ? coalesce(var.power_ctl_path == null ? null : pathexpand(var.power_ctl_path), local.seed.ctl_path, "-") : null
+  # The seed's installer has `vm vsphere power` when the Stowage that built its release offers it:
+  # the seed's capabilities name it (a name tested, never a Stowage version compared).
+  seed_powers = var.make ? contains(coalesce(local.seed.capabilities, []), "vsphere-power") : false
   # The size: given, else the release's recommended; the disk never under the release's own
   # (os_gib plus the app's space, never under the OVA's capacity, image_gib, which vSphere does
   # not shrink).
@@ -159,6 +170,28 @@ check "size" {
     condition     = !var.make || try(local.cpus >= local.seed.size.cpus.recommended && local.memory_mib >= local.seed.size.memory_mib.recommended && local.disk_gib >= local.seed.disk["vmware"].os_gib + local.seed.size.app_gib.recommended, true)
     error_message = "The VM is under the release's recommended size (stowage_vm_seed's size.recommended)."
   }
+}
+
+# ---------------------------------------------------------------- made: create-time signal
+
+# The VM's first boot: made with it, and by a restore (in remake). Its output equals
+# plantimestamp() in the plan (and apply) that makes it alone: the VM runs then, whatever power
+# says, so the install can run. Made after the VM: an apply refused before the VM is made (its
+# preconditions) leaves no record, and its retry is a first boot still.
+resource "terraform_data" "first_boot" {
+  count = var.make ? 1 : 0
+  input = plantimestamp()
+  lifecycle {
+    ignore_changes = [input]
+  }
+  depends_on = [vsphere_virtual_machine.vm]
+}
+
+locals {
+  booting = var.make ? terraform_data.first_boot[0].output == plantimestamp() : false
+  # The VM runs when power is on, and for its first boot whatever power says (the install runs
+  # then): stowage_vm_power is given it, and so is the install, which records it (core `power`).
+  running = var.power == "on" || local.booting
 }
 
 # ---------------------------------------------------------------- made: the seed ISO
@@ -340,6 +373,16 @@ resource "vsphere_virtual_machine" "vm" {
       condition     = length(distinct(values(local.macs))) == length(local.macs)
       error_message = "Two NICs take the same MAC (${jsonencode(local.macs)}): give macs for one of them, in 00:50:56:00:00:00 to 00:50:56:3f:ff:ff."
     }
+    # Before the VM is made (and its first-boot record): stowage_vm_power, made after it, runs this
+    # installer.
+    precondition {
+      condition     = local.ctl_path != "-"
+      error_message = "The seed names no installer for this machine (its ctl_path is null: the provider found no user cache directory to keep it in), and power_ctl_path is null. Give power_ctl_path (the installer of a release with a kairos shape built by Stowage 0.61.0 or later), or set XDG_CACHE_HOME or HOME, then plan again."
+    }
+    precondition {
+      condition     = var.power_ctl_path != null || local.seed_powers
+      error_message = "The seed's release was built by a Stowage without `vm vsphere power` (its capabilities do not name vsphere-power: a Stowage before 0.61.0), which stowage_vm_power runs. Give power_ctl_path: on this machine, the installer of a release with a kairos shape built by Stowage 0.61.0 or later, e.g. that release's stowage_vm_seed ctl_path."
+    }
     precondition {
       condition     = try(local.seed.disk_file.format, null) == "ova"
       error_message = "The seed's disk file is not an OVA (disk_file.format ${coalesce(try(local.seed.disk_file.format, null), "null")}): the release's vmware disk is one; check the seed's platform and disk_dir."
@@ -351,4 +394,31 @@ resource "vsphere_virtual_machine" "vm" {
   }
 
   depends_on = [terraform_data.nics_made]
+}
+
+# The VM's power: on, or off (its guest shut down through VMware Tools, forced off after
+# shutdown_timeout unless force_off is false); on at its first boot (a create, a restore) whatever
+# power says, so the install runs. A power change updates it in place and the install's power,
+# nothing else. Its destroy leaves the VM as it is (the VM's own destroy powers it off).
+resource "stowage_vm_power" "vm" {
+  count            = var.make ? 1 : 0
+  ctl_path         = local.ctl_path
+  platform         = "vmware"
+  vm               = vsphere_virtual_machine.vm[0].moid
+  vm_uuid          = vsphere_virtual_machine.vm[0].id
+  power            = local.running ? "on" : "off"
+  shutdown_timeout = var.shutdown_timeout
+  force_off        = var.force_off
+  timeouts {
+    create = var.power_timeout
+    update = var.power_timeout
+  }
+
+  lifecycle {
+    # vmware/vsphere's update of the VM (any setting or device it writes) powers the VM on: any
+    # planned update or replace of the VM makes the power again in the same apply, after the VM's
+    # change. The delete runs nothing; the create sets the power asked. A power plan never changes
+    # the VM, so it updates the power in place.
+    replace_triggered_by = [vsphere_virtual_machine.vm[count.index]]
+  }
 }

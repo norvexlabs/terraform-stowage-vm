@@ -20,7 +20,7 @@ variable "make" {
 }
 
 variable "power" {
-  description = "on alone: vmware/vsphere declares no VM power (its `power_state` is read-only), so this module keeps the VM running and refuses off at plan. The install records on."
+  description = "on, or off with the VM's disk kept: stowage_vm_power's (the guest shut down through VMware Tools, forced off after shutdown_timeout), and the install's record of it. The VM's first boot (a create, a restore) runs whatever power says. A change of the VM while it is off boots it (vmware/vsphere's update powers it on), and the same apply powers it off again: change the VM while it is on."
   type        = string
   default     = "on"
   nullable    = false
@@ -28,9 +28,39 @@ variable "power" {
     condition     = contains(["on", "off"], var.power)
     error_message = "power: on or off."
   }
+}
+
+variable "shutdown_timeout" {
+  description = "How long the guest's shutdown may take at power off before the VM is forced off (stowage_vm_power's shutdown_timeout): a Go duration past zero (`90s`, `5m`), at least a minute under power_timeout (9m at most with its default, 10m), which the provider refuses otherwise."
+  type        = string
+  default     = "5m"
+  nullable    = false
+}
+
+variable "power_timeout" {
+  description = "How long stowage_vm_power's power on or off may take (its timeouts.create and .update), a Go duration: at least a minute longer than shutdown_timeout. null: the provider's, 10m."
+  type        = string
+  default     = null
   validation {
-    condition     = var.power != "off"
-    error_message = "power = \"off\": modules/vsphere cannot stop the VM (vmware/vsphere declares no VM power: its power_state is read-only), so the box stays on. Plan with power = \"on\"; a VM stopped in vSphere by hand is not reached by the install until it runs again."
+    condition     = var.power_timeout != ""
+    error_message = "power_timeout: a Go duration (`20m`), or null (the provider's, 10m)."
+  }
+}
+
+variable "force_off" {
+  description = "Whether power off forces the VM off when its guest's shutdown runs out of time, VMware Tools do not run, or it is suspended (stowage_vm_power's force_off). false: that apply fails instead, the VM left as it is."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
+variable "power_ctl_path" {
+  description = "The installer stowage_vm_power runs on this machine (`<short>-stow vm vsphere power`), of a release with a kairos shape built by Stowage 0.61.0 or later (a Docker-only release's installer has no vm verbs), e.g. a later release's stowage_vm_seed ctl_path; `~` expanded. Needed when the seed's capabilities do not name vsphere-power. null: the seed's ctl_path, which stays the first release's (the seed is made once)."
+  type        = string
+  default     = null
+  validation {
+    condition     = var.power_ctl_path != ""
+    error_message = "power_ctl_path: the installer's path, or null (the seed's ctl_path)."
   }
 }
 

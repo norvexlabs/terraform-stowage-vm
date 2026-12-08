@@ -143,13 +143,16 @@ check "size" {
 
 # The VM's first boot: made with it, and by a restore (in remake). Its output equals
 # plantimestamp() in the plan (and apply) that makes it alone: the VM is started then, whatever
-# power says, so the install can run.
+# power says, so the install can run. Made after everything the VM boots from (the stop step, made
+# after the image, the seed, the VM and its devices) and before its power: an apply refused or
+# failed before the VM is made leaves no record, and its retry is a first boot still.
 resource "terraform_data" "first_boot" {
   count = var.make ? 1 : 0
   input = plantimestamp()
   lifecycle {
     ignore_changes = [input]
   }
+  depends_on = [terraform_data.stop]
 }
 
 locals {

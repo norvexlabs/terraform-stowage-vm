@@ -20,5 +20,8 @@ terraform {
     truenas = {
       source = "truenas/truenas"
     }
+    vsphere = {
+      source = "vmware/vsphere"
+    }
   }
 }

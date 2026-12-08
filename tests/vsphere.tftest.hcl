@@ -1,10 +1,12 @@
 # modules/vsphere, offline: mocked vsphere and stowage providers. The seed ISO's build
 # (seed-iso.sh, xorriso) and the removal of its local copy run for real, into a directory under
 # .terraform/. The plan runs on an empty state come first; then the runs share one state, in order:
-# reserved, made, restored, a changed NIC refused.
+# reserved, made (with power off: the first boot runs it), powered off, the VM changed while off,
+# on again, restored while off, a changed NIC refused.
 #
 # Mocked providers give a resource the same values whenever it is made, so these runs cannot tell
-# a replacement from an update. Nothing here is proved on a live vCenter yet.
+# a replacement from an update, nor a no-op from an update: what a power plan changes is asserted
+# by its values (each known, as the plan has them). Nothing here is proved on a live vCenter yet.
 
 mock_provider "vsphere" {
   mock_data "vsphere_datacenter" {
@@ -27,7 +29,7 @@ mock_provider "vsphere" {
     defaults = { id = "[ds1] dc1/stowage/seed.iso" }
   }
   mock_resource "vsphere_virtual_machine" {
-    defaults = { id = "4210a3d2-0000-4000-8000-000000000001" }
+    defaults = { id = "4210a3d2-0000-4000-8000-000000000001", moid = "vm-42" }
   }
 }
 
@@ -38,6 +40,7 @@ mock_provider "stowage" {
       short_name       = "ex"
       version          = "2026.12.1"
       known_hosts_line = "vm-seed-host-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIICzc36zJxWVdRkJrpBjULCBDeG4RTNgtmKaq46v67n+"
+      capabilities     = ["ssh-allow", "vsphere-power"]
       ctl_path         = "tests/fixtures/fake-stow"
       user_data        = "#cloud-config\n"
       meta_data        = "instance-id: demo1\n"
@@ -51,6 +54,9 @@ mock_provider "stowage" {
       }
       firewall = { ssh_sources = ["203.0.113.0/24"], open_ports = [] }
     }
+  }
+  mock_resource "stowage_vm_power" {
+    defaults = { id = "vm-42" }
   }
 }
 
@@ -222,6 +228,7 @@ run "cpus_under_the_releases_least_are_refused" {
       short_name       = "ex"
       version          = "2026.12.1"
       known_hosts_line = "vm-seed-host-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIICzc36zJxWVdRkJrpBjULCBDeG4RTNgtmKaq46v67n+"
+      capabilities     = ["ssh-allow", "vsphere-power"]
       ctl_path         = "tests/fixtures/fake-stow"
       user_data        = "#cloud-config\n"
       meta_data        = "instance-id: demo1\n"
@@ -247,6 +254,7 @@ run "cpus_at_the_releases_least_are_planned_with_a_warning" {
       short_name       = "ex"
       version          = "2026.12.1"
       known_hosts_line = "vm-seed-host-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIICzc36zJxWVdRkJrpBjULCBDeG4RTNgtmKaq46v67n+"
+      capabilities     = ["ssh-allow", "vsphere-power"]
       ctl_path         = "tests/fixtures/fake-stow"
       user_data        = "#cloud-config\n"
       meta_data        = "instance-id: demo1\n"
@@ -277,6 +285,7 @@ run "a_disk_under_os_and_app_min_is_refused" {
       short_name       = "ex"
       version          = "2026.12.1"
       known_hosts_line = "vm-seed-host-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIICzc36zJxWVdRkJrpBjULCBDeG4RTNgtmKaq46v67n+"
+      capabilities     = ["ssh-allow", "vsphere-power"]
       ctl_path         = "tests/fixtures/fake-stow"
       user_data        = "#cloud-config\n"
       meta_data        = "instance-id: demo1\n"
@@ -302,6 +311,7 @@ run "a_disk_at_os_and_app_min_is_planned" {
       short_name       = "ex"
       version          = "2026.12.1"
       known_hosts_line = "vm-seed-host-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIICzc36zJxWVdRkJrpBjULCBDeG4RTNgtmKaq46v67n+"
+      capabilities     = ["ssh-allow", "vsphere-power"]
       ctl_path         = "tests/fixtures/fake-stow"
       user_data        = "#cloud-config\n"
       meta_data        = "instance-id: demo1\n"
@@ -338,6 +348,7 @@ run "a_seed_disk_other_than_an_ova_is_refused" {
       short_name       = "ex"
       version          = "2026.12.1"
       known_hosts_line = "vm-seed-host-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIICzc36zJxWVdRkJrpBjULCBDeG4RTNgtmKaq46v67n+"
+      capabilities     = ["ssh-allow", "vsphere-power"]
       ctl_path         = "tests/fixtures/fake-stow"
       user_data        = "#cloud-config\n"
       meta_data        = "instance-id: demo1\n"
@@ -349,15 +360,190 @@ run "a_seed_disk_other_than_an_ova_is_refused" {
   expect_failures = [vsphere_virtual_machine.vm]
 }
 
-run "power_off_is_refused" {
+run "the_power_runs_the_seeds_installer_on_the_vm" {
   command = plan
   module {
     source = "./modules/vsphere"
   }
   variables {
-    power = "off"
+    shutdown_timeout = "90s"
+    force_off        = false
   }
-  expect_failures = [var.power]
+  assert {
+    condition     = stowage_vm_power.vm[0].platform == "vmware" && stowage_vm_power.vm[0].ctl_path == "tests/fixtures/fake-stow" && stowage_vm_power.vm[0].shutdown_timeout == "90s" && stowage_vm_power.vm[0].force_off == false
+    error_message = "the power: the seed's installer for this machine, on vmware, with the shutdown's timeout and force given"
+  }
+}
+
+run "a_seed_without_an_installer_for_this_machine_is_refused" {
+  command = plan
+  module {
+    source = "./modules/vsphere"
+  }
+  override_resource {
+    target = module.core[0].stowage_vm_seed.vm
+    values = {
+      short_name       = "ex"
+      version          = "2026.12.1"
+      known_hosts_line = "vm-seed-host-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIICzc36zJxWVdRkJrpBjULCBDeG4RTNgtmKaq46v67n+"
+      capabilities     = ["ssh-allow", "vsphere-power"]
+      ctl_path         = null
+      user_data        = "#cloud-config\n"
+      meta_data        = "instance-id: demo1\n"
+      disk             = { vmware = { format = "ova", image = "r/ex-disk@sha256:ab", os_gib = 22, image_gib = 40, disk_gib = 42, cloud_image = null } }
+      disk_file        = { path = "/d/ex.ova", format = "ova", sha256 = "ab00000000000000000000000000000000000000000000000000000000000000", image_gib = 40, disk_gib = 42 }
+      size             = { cpus = { min = 2, recommended = 2 }, memory_mib = { min = 2048, recommended = 4096 }, app_gib = { min = 10, recommended = 20 } }
+    }
+  }
+  expect_failures = [vsphere_virtual_machine.vm]
+}
+
+run "a_seed_without_an_installer_for_this_machine_is_planned_with_power_ctl_path" {
+  command = plan
+  module {
+    source = "./modules/vsphere"
+  }
+  override_resource {
+    target = module.core[0].stowage_vm_seed.vm
+    values = {
+      short_name       = "ex"
+      version          = "2026.12.1"
+      known_hosts_line = "vm-seed-host-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIICzc36zJxWVdRkJrpBjULCBDeG4RTNgtmKaq46v67n+"
+      capabilities     = ["ssh-allow", "vsphere-power"]
+      ctl_path         = null
+      user_data        = "#cloud-config\n"
+      meta_data        = "instance-id: demo1\n"
+      disk             = { vmware = { format = "ova", image = "r/ex-disk@sha256:ab", os_gib = 22, image_gib = 40, disk_gib = 42, cloud_image = null } }
+      disk_file        = { path = "/d/ex.ova", format = "ova", sha256 = "ab00000000000000000000000000000000000000000000000000000000000000", image_gib = 40, disk_gib = 42 }
+      size             = { cpus = { min = 2, recommended = 2 }, memory_mib = { min = 2048, recommended = 4096 }, app_gib = { min = 10, recommended = 20 } }
+    }
+  }
+  variables {
+    power_ctl_path = "/opt/stowage/later-stow"
+  }
+  assert {
+    condition     = stowage_vm_power.vm[0].ctl_path == "/opt/stowage/later-stow"
+    error_message = "power_ctl_path stands in for a seed naming no installer for this machine"
+  }
+}
+
+run "power_ctl_path_runs_another_installer_than_the_seeds" {
+  command = plan
+  module {
+    source = "./modules/vsphere"
+  }
+  variables {
+    power_ctl_path = "/opt/stowage/later-stow"
+  }
+  assert {
+    condition     = stowage_vm_power.vm[0].ctl_path == "/opt/stowage/later-stow" && module.core[0].seed.ctl_path == "tests/fixtures/fake-stow"
+    error_message = "power_ctl_path: the power runs it, the seed keeps its own"
+  }
+}
+
+run "an_empty_power_ctl_path_is_refused" {
+  command = plan
+  module {
+    source = "./modules/vsphere"
+  }
+  variables {
+    power_ctl_path = ""
+  }
+  expect_failures = [var.power_ctl_path]
+}
+
+run "an_empty_power_timeout_is_refused" {
+  command = plan
+  module {
+    source = "./modules/vsphere"
+  }
+  variables {
+    power_timeout = ""
+  }
+  expect_failures = [var.power_timeout]
+}
+
+# A seed whose release's Stowage has no `vm vsphere power` (no vsphere-power capability) is refused
+# before the VM is made, unless power_ctl_path names another installer.
+run "a_seed_without_vsphere_power_is_refused" {
+  command = plan
+  module {
+    source = "./modules/vsphere"
+  }
+  override_resource {
+    target = module.core[0].stowage_vm_seed.vm
+    values = {
+      short_name       = "ex"
+      version          = "2026.12.1"
+      known_hosts_line = "vm-seed-host-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIICzc36zJxWVdRkJrpBjULCBDeG4RTNgtmKaq46v67n+"
+      capabilities     = ["ssh-allow"]
+      ctl_path         = "tests/fixtures/fake-stow"
+      user_data        = "#cloud-config\n"
+      meta_data        = "instance-id: demo1\n"
+      disk             = { vmware = { format = "ova", image = "r/ex-disk@sha256:ab", os_gib = 22, image_gib = 40, disk_gib = 42, cloud_image = null } }
+      disk_file        = { path = "/d/ex.ova", format = "ova", sha256 = "ab00000000000000000000000000000000000000000000000000000000000000", image_gib = 40, disk_gib = 42 }
+      size             = { cpus = { min = 2, recommended = 2 }, memory_mib = { min = 2048, recommended = 4096 }, app_gib = { min = 10, recommended = 20 } }
+    }
+  }
+  expect_failures = [vsphere_virtual_machine.vm]
+}
+
+run "a_seed_without_vsphere_power_is_planned_with_power_ctl_path" {
+  command = plan
+  module {
+    source = "./modules/vsphere"
+  }
+  override_resource {
+    target = module.core[0].stowage_vm_seed.vm
+    values = {
+      short_name       = "ex"
+      version          = "2026.12.1"
+      known_hosts_line = "vm-seed-host-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIICzc36zJxWVdRkJrpBjULCBDeG4RTNgtmKaq46v67n+"
+      capabilities     = ["ssh-allow"]
+      ctl_path         = "tests/fixtures/fake-stow"
+      user_data        = "#cloud-config\n"
+      meta_data        = "instance-id: demo1\n"
+      disk             = { vmware = { format = "ova", image = "r/ex-disk@sha256:ab", os_gib = 22, image_gib = 40, disk_gib = 42, cloud_image = null } }
+      disk_file        = { path = "/d/ex.ova", format = "ova", sha256 = "ab00000000000000000000000000000000000000000000000000000000000000", image_gib = 40, disk_gib = 42 }
+      size             = { cpus = { min = 2, recommended = 2 }, memory_mib = { min = 2048, recommended = 4096 }, app_gib = { min = 10, recommended = 20 } }
+    }
+  }
+  variables {
+    power_ctl_path = "~/bin/ex-stow"
+  }
+  assert {
+    condition     = stowage_vm_power.vm[0].ctl_path == pathexpand("~/bin/ex-stow")
+    error_message = "power_ctl_path, `~` expanded, runs the power for a seed without it"
+  }
+}
+
+run "power_timeout_bounds_the_powers_runs" {
+  command = plan
+  module {
+    source = "./modules/vsphere"
+  }
+  variables {
+    shutdown_timeout = "15m"
+    power_timeout    = "20m"
+  }
+  assert {
+    condition     = stowage_vm_power.vm[0].shutdown_timeout == "15m" && stowage_vm_power.vm[0].timeouts.create == "20m" && stowage_vm_power.vm[0].timeouts.update == "20m"
+    error_message = "power_timeout: the power's create and update timeouts, past shutdown_timeout"
+  }
+}
+
+run "a_shutdown_timeout_of_9m_is_planned_with_the_providers_timeout" {
+  command = plan
+  module {
+    source = "./modules/vsphere"
+  }
+  variables {
+    shutdown_timeout = "9m"
+  }
+  assert {
+    condition     = stowage_vm_power.vm[0].shutdown_timeout == "9m" && stowage_vm_power.vm[0].timeouts.create == null
+    error_message = "9m: a minute under the provider's 10m"
+  }
 }
 
 run "power_other_than_on_or_off_is_refused" {
@@ -555,6 +741,7 @@ run "reserved" {
   }
 }
 
+# Made with power off: the first boot runs it anyway, so the install runs.
 run "made" {
   command = apply
   module {
@@ -563,6 +750,7 @@ run "made" {
   variables {
     primary_role = "uplink"
     extra_nics   = { lan = { network = "lan-pg", address = "198.51.100.10/24" } }
+    power        = "off"
   }
   assert {
     condition     = output.box.made && output.box.address == "192.0.2.10" && output.box.short_name == "ex" && output.box.ctl_path == "tests/fixtures/fake-stow"
@@ -573,11 +761,13 @@ run "made" {
     error_message = "project: the seed's name"
   }
   assert {
-    condition     = output.box.server == "module.app.vsphere_virtual_machine.vm[0]"
-    error_message = "box.server: the VM, under self_address"
+    condition     = output.box.server == "module.app.stowage_vm_power.vm[0]"
+    error_message = "box.server: the VM's power, under self_address"
   }
   assert {
     condition = toset(output.box.remake) == toset([
+      "module.app.stowage_vm_power.vm[0]",
+      "module.app.terraform_data.first_boot[0]",
       "module.app.vsphere_virtual_machine.vm[0]",
       "module.app.terraform_data.seed[0]",
       "module.app.vsphere_file.seed[0]",
@@ -587,7 +777,7 @@ run "made" {
       "module.app.module.core[0].stowage_vm_seed.vm",
       "module.app.module.core[0].terraform_data.disk_dir[0]",
     ])
-    error_message = "box.remake: the VM, the seed ISO's build, upload and local removal, the root's gate, the core's install, seed and disk directory"
+    error_message = "box.remake: the power, the first-boot record, the VM, the seed ISO's build, upload and local removal, the root's gate, the core's install, seed and disk directory"
   }
   assert {
     condition     = !anytrue([for a in output.box.remake : strcontains(a, "nics_made")])
@@ -611,7 +801,11 @@ run "made" {
   }
   assert {
     condition     = output.install_power == "on" && module.core[0].seed.network.address == "192.0.2.10/24" && module.core[0].seed.network.gateway == "192.0.2.1"
-    error_message = "made: the install records on, the seed's addressing static"
+    error_message = "made with power off: the install records on, its first boot running; the seed's addressing static"
+  }
+  assert {
+    condition     = stowage_vm_power.vm[0].power == "on" && stowage_vm_power.vm[0].vm == "vm-42" && stowage_vm_power.vm[0].vm_uuid == vsphere_virtual_machine.vm[0].id && module.core[0].install_id != null
+    error_message = "a VM made with power off runs for its first install: its power on, by its moid and UUID"
   }
   assert {
     condition     = jsonencode(terraform_data.nics_made[0].output) == jsonencode({ networks = { lan = "lan-pg", uplink = "VM Network" }, macs = output.macs })
@@ -623,8 +817,166 @@ run "made" {
   }
 }
 
-# A restore: `-replace` of every address of box.remake (the root's gate aside: none here) with the
-# box's export.
+run "a_second_after_the_create" {
+  command = apply
+  module {
+    source = "./tests/wait"
+  }
+}
+
+# Power, as stowage-deploy plans it (-refresh=false): the power and the install's power change,
+# each known in the plan; nothing else changes (the VM's settings, the first-boot record and the
+# seed ISO's steps as made).
+run "a_power_off_plan_changes_the_power_and_the_installs_power_alone" {
+  command = plan
+  module {
+    source = "./modules/vsphere"
+  }
+  plan_options {
+    refresh = false
+  }
+  variables {
+    primary_role = "uplink"
+    extra_nics   = { lan = { network = "lan-pg", address = "198.51.100.10/24" } }
+    power        = "off"
+  }
+  assert {
+    condition     = stowage_vm_power.vm[0].power == "off" && stowage_vm_power.vm[0].id == "vm-42" && output.install_power == "off" && length(module.core[0].install_id) > 0
+    error_message = "a power-off plan: the power off, the install's power off, both known, the install kept"
+  }
+  assert {
+    condition     = output.box.server == "module.app.stowage_vm_power.vm[0]" && length(output.box.remake) == 10
+    error_message = "a power-off plan leaves the box as it was"
+  }
+  assert {
+    condition     = length(terraform_data.first_boot[0].output) == 20 && terraform_data.seed[0].output == ".terraform/test-seed-dir/seed-${substr(sha256(module.core[0].seed.id), 0, 16)}.iso" && terraform_data.seed_uploaded[0].output == terraform_data.seed[0].output && jsonencode(terraform_data.nics_made[0].output) == jsonencode({ networks = { lan = "lan-pg", uplink = "VM Network" }, macs = output.macs })
+    error_message = "a power-off plan changes none of the module's records (each output as made, known)"
+  }
+  assert {
+    condition     = vsphere_virtual_machine.vm[0].num_cpus == 2 && vsphere_virtual_machine.vm[0].memory == 4096 && one(vsphere_virtual_machine.vm[0].disk).size == 42 && vsphere_virtual_machine.vm[0].annotation == "" && vsphere_virtual_machine.vm[0].name == "demo1"
+    error_message = "a power-off plan leaves the VM's settings as made"
+  }
+}
+
+run "powered_off" {
+  command = apply
+  module {
+    source = "./modules/vsphere"
+  }
+  plan_options {
+    refresh = false
+  }
+  variables {
+    primary_role = "uplink"
+    extra_nics   = { lan = { network = "lan-pg", address = "198.51.100.10/24" } }
+    power        = "off"
+  }
+  assert {
+    condition     = stowage_vm_power.vm[0].power == "off" && output.install_power == "off"
+    error_message = "powered off: the VM's power off, and the install records off"
+  }
+}
+
+# A change of the VM while off: vmware/vsphere's update boots the VM, and the same apply makes the
+# power again (replace_triggered_by), off. An assertion cannot tell that replace from an update
+# (the mocks give the power made again the same values): tests/power-plans.sh checks it, in
+# tests/vsphere_power_plans.tftest.hcl's plans.
+run "more_cpus_while_off_boot_the_vm_and_power_it_off_again" {
+  command = apply
+  module {
+    source = "./modules/vsphere"
+  }
+  variables {
+    primary_role = "uplink"
+    extra_nics   = { lan = { network = "lan-pg", address = "198.51.100.10/24" } }
+    power        = "off"
+    cpus         = 4
+  }
+  assert {
+    condition     = vsphere_virtual_machine.vm[0].num_cpus == 4 && stowage_vm_power.vm[0].power == "off" && output.install_power == "off"
+    error_message = "a change of the VM while off: the VM changed, its power off again, the install's off"
+  }
+}
+
+run "the_cpus_back_while_off" {
+  command = apply
+  module {
+    source = "./modules/vsphere"
+  }
+  variables {
+    primary_role = "uplink"
+    extra_nics   = { lan = { network = "lan-pg", address = "198.51.100.10/24" } }
+    power        = "off"
+  }
+  assert {
+    condition     = vsphere_virtual_machine.vm[0].num_cpus == 2 && stowage_vm_power.vm[0].power == "off"
+    error_message = "the cpus back while off, the power off"
+  }
+}
+
+run "a_larger_disk_with_power_on_is_planned" {
+  command = plan
+  module {
+    source = "./modules/vsphere"
+  }
+  variables {
+    primary_role = "uplink"
+    extra_nics   = { lan = { network = "lan-pg", address = "198.51.100.10/24" } }
+    disk_gib     = 50
+    description  = "the app"
+  }
+  assert {
+    condition     = one(vsphere_virtual_machine.vm[0].disk).size == 50 && vsphere_virtual_machine.vm[0].annotation == "the app" && stowage_vm_power.vm[0].power == "on" && output.install_power == "on"
+    error_message = "a reconfigure with power on is planned, the VM's power on"
+  }
+}
+
+run "a_power_on_plan_changes_the_power_and_the_installs_power_alone" {
+  command = plan
+  module {
+    source = "./modules/vsphere"
+  }
+  plan_options {
+    refresh = false
+  }
+  variables {
+    primary_role = "uplink"
+    extra_nics   = { lan = { network = "lan-pg", address = "198.51.100.10/24" } }
+  }
+  assert {
+    condition     = stowage_vm_power.vm[0].power == "on" && stowage_vm_power.vm[0].id == "vm-42" && output.install_power == "on" && length(module.core[0].install_id) > 0
+    error_message = "a power-on plan: the power on, the install's power on, both known, the install kept"
+  }
+  assert {
+    condition     = length(terraform_data.first_boot[0].output) == 20 && terraform_data.seed[0].output == ".terraform/test-seed-dir/seed-${substr(sha256(module.core[0].seed.id), 0, 16)}.iso" && terraform_data.seed_uploaded[0].output == terraform_data.seed[0].output && jsonencode(terraform_data.nics_made[0].output) == jsonencode({ networks = { lan = "lan-pg", uplink = "VM Network" }, macs = output.macs })
+    error_message = "a power-on plan changes none of the module's records (each output as made, known)"
+  }
+  assert {
+    condition     = vsphere_virtual_machine.vm[0].num_cpus == 2 && vsphere_virtual_machine.vm[0].memory == 4096 && one(vsphere_virtual_machine.vm[0].disk).size == 42
+    error_message = "a power-on plan leaves the VM's settings as made"
+  }
+}
+
+run "powered_on" {
+  command = apply
+  module {
+    source = "./modules/vsphere"
+  }
+  plan_options {
+    refresh = false
+  }
+  variables {
+    primary_role = "uplink"
+    extra_nics   = { lan = { network = "lan-pg", address = "198.51.100.10/24" } }
+  }
+  assert {
+    condition     = stowage_vm_power.vm[0].power == "on" && output.install_power == "on"
+    error_message = "powered on: the VM's power on, and the install records on"
+  }
+}
+
+# A restore of a box powered off: `-replace` of every address of box.remake (the root's gate aside:
+# none here) with the box's export. The new first boot runs the VM for the install.
 run "restored" {
   command = apply
   module {
@@ -632,6 +984,8 @@ run "restored" {
   }
   plan_options {
     replace = [
+      stowage_vm_power.vm[0],
+      terraform_data.first_boot[0],
       vsphere_virtual_machine.vm[0],
       terraform_data.seed[0],
       vsphere_file.seed[0],
@@ -646,6 +1000,7 @@ run "restored" {
     extra_nics      = { lan = { network = "lan-pg", address = "198.51.100.10/24" } }
     restore_pending = true
     secrets_export  = "export: true\nproject: ex\n"
+    power           = "off"
   }
   assert {
     condition     = output.box.address == "192.0.2.10" && output.macs.uplink == format("00:50:56:%02x:%s:%s", parseint(substr(sha256("192.0.2.10/24/uplink"), 0, 2), 16) % 64, substr(sha256("192.0.2.10/24/uplink"), 2, 2), substr(sha256("192.0.2.10/24/uplink"), 4, 2))
@@ -656,8 +1011,36 @@ run "restored" {
     error_message = "a restore's new ISO is uploaded, on the CD-ROM, and removed here"
   }
   assert {
-    condition     = output.install_power == "on"
-    error_message = "a restore: the install records on"
+    condition     = output.install_power == "on" && stowage_vm_power.vm[0].power == "on"
+    error_message = "a restore while off: the VM runs for its first boot, and the install records on"
+  }
+}
+
+run "a_second_after_the_restore" {
+  command = apply
+  module {
+    source = "./tests/wait"
+  }
+}
+
+# The apply that ends a restore of a box powered off: its first boot over, the VM is powered off
+# and the install records off, in place.
+run "the_end_of_a_restore_while_off" {
+  command = apply
+  module {
+    source = "./modules/vsphere"
+  }
+  plan_options {
+    refresh = false
+  }
+  variables {
+    primary_role = "uplink"
+    extra_nics   = { lan = { network = "lan-pg", address = "198.51.100.10/24" } }
+    power        = "off"
+  }
+  assert {
+    condition     = stowage_vm_power.vm[0].power == "off" && output.install_power == "off"
+    error_message = "the end of a restore while off powers the VM off, and the install records off"
   }
 }
 

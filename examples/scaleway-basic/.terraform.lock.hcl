@@ -1,17 +1,6 @@
 # This file is maintained automatically by "tofu init".
 # Manual edits may be lost in future updates.
 
-provider "registry.opentofu.org/norvexlabs/stowage" {
-  version     = "0.15.1"
-  constraints = "0.15.1, ~> 0.15.1"
-  hashes = [
-    "h1:QqWztY8YrlT0BTLKbwTwU3nEk5Mfxa67U70bruDLJK0=",
-    "h1:V5/WFmCbfremQ4CH2yNNFdO9zO7TT+o6Sxz+o7gyA6M=",
-    "h1:ilG1vzXZT3tjJh9WSLVGkBYIGGY9uoYmvuMPzge4HCY=",
-    "h1:y/tkHD0E4vDRzQQecXepVuFd+ZnJcQeu5Is5h5BKQkM=",
-  ]
-}
-
 provider "registry.opentofu.org/scaleway/scaleway" {
   version     = "2.93.0"
   constraints = "2.93.0"

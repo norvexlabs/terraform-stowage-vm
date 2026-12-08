@@ -50,6 +50,12 @@ with `--no-verify` or another `core.hooksPath`.
   operator's plan shows no change. The one exception is an argument a provider needs absolute
   and reads at the create alone: modules/vsphere's `vsphere_file.seed.source_file` and
   `ovf_deploy.local_ovf_path`. Each is in `ignore_changes`, so it never diffs on another machine.
+  The other exception is a program the provider runs on the machine that plans:
+  `stowage_vm_power.ctl_path` (modules/vsphere), the seed's `ctl_path` or `power_ctl_path`
+  expanded. It is never in `ignore_changes`: the provider plans this machine's path on purpose (a
+  path of another machine's state reads nothing at refresh, and the update in place runs this
+  machine's installer), so another operator's plan updates the power in place, running the
+  command for the power it already has.
 
 ## Commit gates
 
@@ -58,7 +64,8 @@ Commit straight to `main`. A docs-only commit runs no gate. Every other commit, 
 1. `make check` (OpenTofu 1.13 or later, `TOFU=<path>`; `TOFU_CLI_CONFIG=<file>` for a filesystem
    mirror of a provider not released yet): `tofu fmt -check -recursive`, `tofu
    test` (through `make test`: the stop step's installer is found in a test cache, which a bare
-   `tofu test` lacks), each example's `init -backend=false && validate`, and `tests/steps.sh` (the
+   `tofu test` lacks; then `tests/power-plans.sh`, which reads modules/vsphere's power plans from
+   `tofu test -verbose`), each example's `init -backend=false && validate`, and `tests/steps.sh` (the
    modules' shell steps).
 2. README in sync with the diff.
 3. `/code-review medium <paths>` after a structured self-review (each hunk's failure ruled out,

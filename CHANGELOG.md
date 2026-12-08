@@ -3,17 +3,47 @@
 The modules' releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [SemVer](https://semver.org/).
 
-## [0.2.2]
+## [0.3.0]
+
+### Added
+
+- modules/vsphere powers its VM off and on (`power = "off"` was refused): through provider
+  0.16.0's `stowage_vm_power`, which runs `<short>-stow vm vsphere power` on the machine running
+  OpenTofu with an installer of a release built by Stowage 0.61.0 or later (the seed's, or
+  `power_ctl_path`), the guest shut down through VMware Tools and forced off after
+  `shutdown_timeout` (`force_off`), each run bounded by `power_timeout`. A power change updates the
+  power and the install's power alone; `box.server` is now `<self_address>.stowage_vm_power.vm[0]`,
+  and `box.remake` holds it and the first-boot record. A change of the VM while it is off boots it
+  (vSphere's update powers it on), and the same apply powers it off again (the power is made again
+  after the VM's change): change the VM while it is on. A seed of a release built by an earlier
+  Stowage (its capabilities without `vsphere-power`) is refused unless `power_ctl_path` is given.
+- The core's `seed` output gives the seed's `capabilities`.
 
 ### Changed
 
-- The modules need provider 0.15.1 (`~> 0.15.1`): a root pinning the provider exactly moves its pin
-  and lock to 0.15.1 with the module. A restore a create left pending is retried before an
-  upgrade, rollback or NIC attach of the same apply.
+- The modules need provider 0.16.0 (`~> 0.16.0`): a root pinning the provider exactly moves its pin
+  and lock to 0.16.0 with the module. A restore a create left pending is retried before an
+  upgrade, rollback or NIC attach of the same apply (since 0.15.1).
+- Upgrading a vSphere box made by an earlier version: its first apply with this one makes its
+  power and powers the VM on (the install records `on`); apply it with `power = "on"` before any
+  power plan, giving `power_ctl_path` when the box's seed is a release built by a Stowage before
+  0.61.0 (README, modules/vsphere).
 - A box whose release's readiness hangs on its data is made again from its export only from a
   release built with Stowage 0.59.2 or later (README, Restore). Releases built with Stowage
   0.59.2 also no longer leave a VM's first boot in its recovery system; a VM left there is made
   again from such a release (the modules change nothing for it).
+- README, modules/vsphere: the machine running OpenTofu reaches the ESXi host on port 443 too (the
+  OVA's disk is uploaded to it directly), its certificate checked as vCenter's.
+
+### Fixed
+
+- A first apply refused or failed before the machine was made (a size out of stock at the size
+  gate, an image upload, a seed with no installer for this machine, …) left its first-boot record,
+  so its retry was no first boot: with `power = "off"`, the install was then refused. On TrueNAS
+  and vSphere the record is now made after the VM, before its first start; on Scaleway just before
+  the server (its state reads the record), so a failed create of the server itself (out of stock
+  after the size gate, a quota) still leaves it. README names the retry of a first apply that
+  failed after the record: `power = "on"`, or `-replace` of `<self_address>.terraform_data.first_boot[0]`.
 
 ## [0.2.1] - 2026-12-06
 

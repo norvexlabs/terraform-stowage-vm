@@ -124,13 +124,24 @@ locals {
 # condition on it is checked at apply, before what depends on it.
 
 # The server's first boot: made with it, and by a restore (in remake). The VM is started then,
-# whatever power says, so the install can run.
+# whatever power says, so the install can run. Made after everything the server is made from (the
+# size gate, the registered image, the security group, the addresses), just before the server,
+# which its state needs: an apply refused or failed before then leaves no record, and its retry
+# is a first boot still. A failed create of the server itself (a type out of stock after the size
+# gate, a quota) leaves it: README, Scaleway's Power, names the retry.
 resource "terraform_data" "first_boot" {
   count = var.make ? 1 : 0
   input = plantimestamp()
   lifecycle {
     ignore_changes = [input]
+    # Made after the seed too: a reference to it, as depends_on = [module.core] would cycle (the
+    # core's install takes the power, which reads this record). The seed's id is never null.
+    precondition {
+      condition     = local.seed.id != null
+      error_message = "The seed has no id."
+    }
   }
+  depends_on = [terraform_data.size, scaleway_instance_image.disk, scaleway_instance_security_group.vm, scaleway_instance_ip.v4, scaleway_instance_ip.v6]
 }
 
 # The instance type taken: made at the create and at each change of type (a resize). Scaleway's

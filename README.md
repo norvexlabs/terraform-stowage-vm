@@ -3,7 +3,7 @@
 Shared OpenTofu modules that make one Stowage release run as one VM (a **box**) and output it
 in the shape stowage-deploy's root contract (v1) needs. Every product root composes its boxes
 from these modules instead of keeping its own copy. Built on the `norvexlabs/stowage` provider
-0.15.1.
+0.16.0 (`modules/vsphere`'s power needs its `stowage_vm_power`).
 
 ## The stack, end to end
 
@@ -22,7 +22,7 @@ its `box` output, the shape stowage-deploy's root contract reads.
 | `/` (root module) | the cloud-agnostic **core**: `stowage_vm_seed`, `stowage_vm_install`, the `box` output |
 | `modules/scaleway` | one box on Scaleway: reserved addresses, image, security group, server; calls the core (`source = "../.."`) |
 | `modules/truenas` | one box on TrueNAS SCALE 25.04 or later: a given static address, zvol, VM, NICs, seed ISO, power; calls the core |
-| `modules/vsphere` | one box on VMware vSphere through vCenter: a given static address, the VM from the release's OVA, NICs, seed ISO; calls the core. Tested offline only |
+| `modules/vsphere` | one box on VMware vSphere through vCenter: a given static address, the VM from the release's OVA, NICs, seed ISO, power; calls the core. Tested offline only |
 | `examples/scaleway-basic`, `examples/truenas-basic`, `examples/vsphere-basic` | the smallest contract root on each: one box, `output "boxes"` |
 | `tests/` | `tofu test` files, run offline with mocked providers; the shell steps' tests |
 | `Makefile` | the gate: `make check` ([Tests](#tests)) |
@@ -76,7 +76,7 @@ repeated with `for_each`. A root that gives two boxes different registries passe
 provider (`providers = { stowage = stowage.icar }`).
 
 The provider is in no registry yet. Install its signed release into OpenTofu's local mirror
-(`~/.terraform.d/plugins/registry.opentofu.org/norvexlabs/stowage/0.15.1/<os>_<arch>/`).
+(`~/.terraform.d/plugins/registry.opentofu.org/norvexlabs/stowage/0.16.0/<os>_<arch>/`).
 
 ## The `self_address` convention
 
@@ -109,7 +109,7 @@ remake}` (contract rule 4).
 | `short_name`, `version` | the seed's short name, the install's release | null |
 | `names` | the `domains`' values, sorted, each once | the same |
 | `ctl_path` | the seed's `<short>-stow` for this machine | null |
-| `server` | what power changes: `<self_address>.scaleway_instance_server.vm[0]`, `<self_address>.truenas_vm_power.vm[0]`; on vSphere, whose power stays on, `<self_address>.vsphere_virtual_machine.vm[0]` | null |
+| `server` | what power changes: `<self_address>.scaleway_instance_server.vm[0]`, `<self_address>.truenas_vm_power.vm[0]`, `<self_address>.stowage_vm_power.vm[0]` (vSphere) | null |
 | `remake` | see below | `[]` |
 
 `remake` holds, on Scaleway (TrueNAS: [below](#modulestruenas); vSphere: [below](#modulesvsphere)):
@@ -132,11 +132,24 @@ addresses kept) and the install's `power`, both from that one input. What the in
 its `power` (nothing reaches a VM recorded `off`; what a power plan may change beside it) is
 [`stowage_vm_install`'s `power`](https://github.com/norvexlabs/terraform-provider-stowage/blob/main/docs/resources/vm_install.md). What the module adds:
 - a server's first boot (its create, a restore) starts it whatever `power` says, so the install can
-  run, and the install records `on`; `power = "off"` applies from the next apply;
+  run, and the install records `on`; `power = "off"` applies from the next apply. Its record is
+  made just before the server (the server's state reads it), after the seed, the size gate, the
+  registered image, the security group and the addresses: an apply refused or failed before then
+  leaves none, and its retry is a first boot still; a failed create of the server itself (a type
+  out of stock after the size gate, a quota) leaves it (below);
 - the server is stopped before the install records `off` (the install depends on it): a power-off
   apply that fails between the two leaves the install's `on` with the server stopped, and a
   refresh then fails to reach the VM. Plan the power off again with `-refresh=false`: it records
   `off`, the server already stopped.
+
+**A first apply that fails after the first-boot record is made** (here, a failed create of the
+server: out of stock after the size gate, a quota) leaves it, so the retry is no first boot: with
+`power = "off"`, the install's create is refused. Retry with `power = "on"` (the install runs;
+power off after it), or replace the record on the retry, which makes the retry a first boot:
+`tofu apply -replace='<self_address>.terraform_data.first_boot[0]'` (with `self_address =
+"module.app"`: `-replace='module.app.terraform_data.first_boot[0]'`); under stowage-deploy,
+`stowage-deploy tf <slug> <unit> [<name>] apply -replace='<self_address>.terraform_data.first_boot[0]'`
+(its `tf` gives the variables an ordinary run gives the unit).
 
 **Create-time signals.** `terraform_data.first_boot` (made with the server) and
 `terraform_data.sized` (made again at each change of `instance_type`) hold the plan's time. Their
@@ -265,7 +278,7 @@ addressing; null: DHCP), `interfaces` (role → the seed's NIC spec; null: none)
 (null: UTC). Its outputs: `box`, `user_data`, `install_id`, `install_power` (the install's
 `power`) and `seed`. Its `seed` output gives a cloud module what it makes the server from: `id`, `name` (the project's), `installer`,
 `hostname`, `short_name`, `version`, `disk`, `disk_file`, `app_gib`, `size`, `firewall`,
-`meta_data` (the NoCloud meta-data beside `user_data`), `ctl_path`, `interfaces`, `nics` and
+`meta_data` (the NoCloud meta-data beside `user_data`), `ctl_path`, `interfaces`, `nics`, `capabilities` (what the Stowage that built the release offers: modules/vsphere tests `vsphere-power`) and
 `network` (the seed's `address`, `gateway` and `dns`).
 
 ## Outputs (`modules/scaleway`)
@@ -358,7 +371,11 @@ from the environment):
 - `truenas_vm_power.vm`, restarted when the disk, size, a NIC or the seed changes.
 
 **Power** is `truenas_vm_power`'s `running` (`box.server`) and the install's `power`, as on
-Scaleway, the first boot and the order of a power-off included. `autostart` stays true, so a power
+Scaleway, the first boot and the order of a power-off included (its record made after the image,
+the seed ISO, the VM and its devices, before its first start: an apply refused or failed before
+then leaves none, and its retry is a first boot still; one that fails at the first start, after
+the record, is retried as on Scaleway, with `power = "on"` or `-replace` of
+`<self_address>.terraform_data.first_boot[0]`). `autostart` stays true, so a power
 change touches nothing but `truenas_vm_power` and the install's `power`: a VM powered off starts
 again when the host reboots, while the install still records `off`, and the next apply stops it.
 
@@ -409,23 +426,82 @@ The core's release and install inputs as in `modules/scaleway` (from `installer`
 ## `modules/vsphere`
 
 One box on VMware vSphere, made with `vmware/vsphere` 2.18.0 through vCenter (an OVA deployment
-needs it; a lone ESXi host is not enough). **Tested offline only**: `tofu test` under mocked
-providers. It is not proven on a live vCenter yet: not made, remade by `-replace` or destroyed
-for real.
+needs it; a lone ESXi host is not enough), and its power with `norvexlabs/stowage` 0.16.0's
+`stowage_vm_power`. **Tested offline only**: `tofu test` under mocked providers. It is not proven
+on a live vCenter yet: not made, powered off and on, remade by `-replace` or destroyed for real.
+
+**The machine running OpenTofu reaches vCenter and the ESXi host.** `vmware/vsphere` uploads the
+OVA's disk straight to the ESXi host (the deployment's NFC lease URL names the host, not
+vCenter): that machine must reach `esxi_host` on port 443, and the host's certificate is checked
+as vCenter's is (`VSPHERE_ALLOW_UNVERIFIED_SSL` covers both).
 
 **The address is given**, as on TrueNAS: `address` is the VM's static IPv4 address with its
 prefix, on the network its primary NIC attaches to (`network`, a port group), with `gateway` and
 `dns`. Keep it out of every DHCP pool. The seed configures it, so a restore keeps it. Reserved
 (`make = false`) makes nothing and reads nothing from vCenter; `box.address` is that address.
 
-**Power stays on.** `vmware/vsphere` declares no VM power: `vsphere_virtual_machine`'s
-`power_state` is read-only, and the VM is powered on by its deployment. `power` takes `on` alone:
-`power = "off"` is refused at plan, so stowage-deploy's `stop` of a unit holding a vSphere box is
-refused, never half-applied. The install records `on`. `box.server` is the VM
-(`<self_address>.vsphere_virtual_machine.vm[0]`), which a power plan never changes. A VM stopped
-in vSphere by hand is not reached by the install (a refresh fails) until it runs again. vSphere
-shuts the guest down itself where a change or the destroy needs it (`shutdown_wait_timeout`, then
-`force_power_off`, the provider's defaults).
+**Power** (`power = "on" | "off"`) is `stowage_vm_power`'s `power` (`box.server`,
+`<self_address>.stowage_vm_power.vm[0]`) and the install's `power`, as on Scaleway, the first boot
+(a create, a restore: the VM runs whatever `power` says, and the install records `on`; its record
+made after the VM, before its first start, so an apply refused or failed before the VM is made
+leaves none; one that fails after the record, at the first start, is retried as on Scaleway, with
+`power = "on"` or `-replace` of `<self_address>.terraform_data.first_boot[0]`) and the
+order of a power-off included: the VM is powered off before the install records `off`.
+`vmware/vsphere` cannot power a VM off (`vsphere_virtual_machine`'s `power_state` is read-only),
+so `stowage_vm_power` runs a release's installer on the machine running OpenTofu, `<short>-stow
+vm vsphere power` ([`stowage_vm_power`](https://github.com/norvexlabs/terraform-provider-stowage/blob/main/docs/resources/vm_power.md)),
+with the `VSPHERE_*` variables of its environment (the account needs
+`VirtualMachine.Interact.PowerOn` and `.PowerOff` on the VM):
+- off asks the guest to shut down through VMware Tools (the OS bundle runs `open-vm-tools`) and
+  forces the VM off after `shutdown_timeout` (default `5m`), when Tools do not run, or when it is
+  suspended; `force_off = false` fails that apply instead, the VM left as it is. On starts it (or
+  resumes it). Each run is bounded by `power_timeout` (`stowage_vm_power`'s `timeouts.create` and
+  `.update`; null: the provider's 10m), which must exceed `shutdown_timeout` by a minute at least
+  (the provider refuses it at plan otherwise, naming `timeouts`: give `power_timeout`). With the
+  default, `shutdown_timeout` is 9m at most;
+- a power change updates `stowage_vm_power` in place and the install's `power`, nothing else,
+  nothing unknown in the plan; a VM powered on or off in vCenter by hand is brought back to
+  `power` by the next refreshing apply;
+- the installer that runs it is that of a release with a kairos shape built by **Stowage 0.61.0
+  or later**. By default it is the seed's `ctl_path`, which stays the first release's: the seed is
+  made once and an upgrade does not change it. The seed's `capabilities` are its installer's (the
+  seed always comes from it): a seed whose `capabilities` do not name `vsphere-power` (a release
+  built by an earlier Stowage) is refused, naming `power_ctl_path`, and so is a seed naming no
+  installer for this machine (its `ctl_path` is null without the provider's user cache
+  directory). Both refusals are the VM's preconditions: before the VM is made, at plan when the
+  seed is known, else at the apply's start, once the seed is made and before the VM (and its
+  first-boot record, made after the VM, so the retry is a first boot still). `power_ctl_path`
+  gives another installer on this machine: that of a release with a kairos shape built by Stowage
+  0.61.0 or later (a Docker-only release's installer has no vm verbs), e.g. a later release's
+  `stowage_vm_seed` `ctl_path` (the command does not depend on the release; given, it is not
+  checked, and an older one fails the apply naming that release), `~` expanded;
+- `stowage_vm_power.ctl_path` holds this machine's path in state, the one exception beside the
+  create-time paths below: the provider plans the planning machine's installer on purpose (a path
+  of another machine's state reads nothing at refresh), so another operator's plan updates the
+  power in place, which runs the command for the power the VM already has;
+- **a change of the VM while it is off boots it.** `vmware/vsphere`'s update of the VM (any setting
+  or device it writes: the size, the description, the CD-ROM, a setting changed in vCenter that a
+  refreshing apply undoes, …) powers the VM on once it has reconfigured it. Any planned update or
+  replacement of the VM therefore makes `stowage_vm_power` again in the same apply, after the VM's
+  change (`replace_triggered_by`): its delete runs nothing, and its create sets the power asked, so
+  a VM off is powered off again (its guest, booting, waited for until VMware Tools take the
+  shutdown, within `shutdown_timeout`). The install records `off` throughout and never reaches the
+  VM. Prefer changing the VM while it is on. A power plan never changes the VM, so it updates
+  `stowage_vm_power` in place. That replacement deletes the power first (it runs nothing), then
+  makes it: a make that fails (`force_off = false` and a guest slower than `shutdown_timeout`,
+  `power_timeout` run out, vCenter unreachable) leaves no `stowage_vm_power` in state, so
+  `box.server` names nothing, and a power plan, which would make it, is refused by stowage-deploy.
+  A full apply makes it again (stowage-deploy's `reconfigure`, or `tofu apply`), with the power
+  asked;
+- a destroy of `stowage_vm_power` runs nothing: the VM's own destroy powers it off (vSphere's
+  `shutdown_wait_timeout`, then `force_power_off`).
+
+**A box made by an earlier version of this module** (whose power stayed on) gains, at its first
+apply with this one, `stowage_vm_power` and the first-boot record, made by that
+apply; its `box.server` becomes the power. The new first-boot record makes that apply a first boot:
+the VM is powered on, and the install records `on`, whatever `power` says. Apply it once with
+`power = "on"` before any power plan, giving `power_ctl_path` if the box's seed is a release built
+by a Stowage before 0.61.0.
 
 **NICs**, as on TrueNAS, by role: the primary NIC on `network`; each `extra_nics` role on its own
 `network`, with a static address or none; `primary_role` names the primary's role, and
@@ -481,16 +557,16 @@ smaller one.
   alone (`ignore_changes`): a later release is an upgrade of the VM, and DRS or Storage DRS may
   move it. No guest-network waiter runs: the install waits for the first boot over SSH.
 
-**`box.remake`** holds the VM, the ISO's build, its upload and its local removal, then
-`remake_extra`, and the core's install, seed and disk directory. The record of the NICs' networks
-and MACs (`terraform_data.nics_made`) is kept: a restore makes the VM on the same networks, with
-the same MACs, at the same address.
+**`box.remake`** holds the power, the first-boot record (`terraform_data.first_boot`), the VM,
+the ISO's build, its upload and its local removal, then `remake_extra`, and the core's install,
+seed and disk directory. The record of the NICs' networks and MACs (`terraform_data.nics_made`)
+is kept: a restore makes the VM on the same networks, with the same MACs, at the same address.
 
 ### Inputs (`modules/vsphere`)
 
 The core's release and install inputs as in `modules/scaleway` (from `installer` to
-`allow_rollback`, `plan_dry_run`), and `self_address`, `make`, `gate`, `remake_extra` likewise; `power` takes
-`on` alone (above). Its own:
+`allow_rollback`, `plan_dry_run`), and `self_address`, `make`, `power`, `gate`, `remake_extra`
+likewise. Its own:
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
@@ -512,6 +588,10 @@ The core's release and install inputs as in `modules/scaleway` (from `installer`
 | `cpus`, `memory_mib`, `disk_gib` | number | null | the size; null: the release's |
 | `disk_dir` | string | `~/.cache/terraform-stowage-vm/disks` | where the release's OVA is written (GBs) |
 | `seed_dir` | string | `~/.cache/terraform-stowage-vm/seeds` | where the seed ISO is built, until its upload; read at the build alone |
+| `shutdown_timeout` | string | `"5m"` | how long the guest's shutdown may take at power off before the VM is forced off: a Go duration past zero (`90s`, `5m`), a minute under `power_timeout` at least (9m at most with its default) |
+| `force_off` | bool | true | power off forces the VM off when its shutdown runs out of time, Tools do not run or it is suspended; false: that apply fails instead |
+| `power_timeout` | string | null | how long a power run may take (`timeouts.create`, `.update`), a Go duration at least a minute past `shutdown_timeout`; null: the provider's, 10m |
+| `power_ctl_path` | string | null | the installer `stowage_vm_power` runs (from a release built by Stowage 0.61.0 or later), `~` expanded; null: the seed's `ctl_path`, refused unless its capabilities name `vsphere-power`; `""` refused |
 | `ipv6` | bool | false | IPv6 on in the seed (SLAAC) |
 | `timezone` | string | null | the VM's IANA time zone; null: UTC |
 
@@ -526,7 +606,7 @@ The core's release and install inputs as in `modules/scaleway` (from `installer`
 | `seed_file` | the seed ISO's path on the datastore (null while reserved) |
 | `project` | as on Scaleway |
 | `seed_id`, `install_id` | null while reserved |
-| `install_power` | `on` once made (null while reserved) |
+| `install_power` | as on Scaleway |
 
 ## The provider
 
@@ -556,7 +636,6 @@ The core's release and install inputs as in `modules/scaleway` (from `installer`
   published image.
 - **Static addressing and secondary NICs on Scaleway**: it takes one NIC by DHCP.
 - **Other clouds**: libvirt comes when a sample needs it.
-- **Power off on vSphere**: `vmware/vsphere` declares no VM power (above).
 
 ## Limits
 
@@ -605,7 +684,7 @@ repository.
 make check        # all of the below (TOFU=<path> names OpenTofu 1.13 or later; default tofu;
                   # TOFU_CLI_CONFIG=<file> is passed as TF_CLI_CONFIG_FILE, e.g. a filesystem mirror of a provider not released yet)
 make fmt          # tofu fmt -check -recursive
-make test         # tofu init, then tofu test: offline, mocked stowage, scaleway, truenas and vsphere providers (Linux)
+make test         # tofu init, then tofu test: offline, mocked stowage, scaleway, truenas and vsphere providers (Linux); then tests/power-plans.sh
 make validate     # each example's init -backend=false and validate, on a copy of the tree (rsync)
 make steps        # tests/steps.sh: modules/truenas's stop.sh and seed-upload.sh, modules/vsphere's seed-iso.sh, run for real (xorriso, perl)
 make package      # the module package's tree under .terraform/package (make push publishes it)
@@ -616,15 +695,29 @@ make package      # the module package's tree under .terraform/package (make pus
 at the tests' destroys, and finds it there as it finds a real one (Linux alone: on macOS, the stop
 step reads `~/Library/Caches`). A bare `tofu test` fails at that destroy.
 
+`make test` then runs `tests/power-plans.sh`, which reads two of
+`tests/vsphere_power_plans.tftest.hcl`'s plans from `tofu test -verbose` (an assertion cannot tell
+a replace from an update under mocks): the power-only plan (`-refresh=false`) must update
+`stowage_vm_power.vm[0]` in place and neither update the VM nor replace anything; the plan changing
+the VM while it is off must replace `stowage_vm_power.vm[0]` "due to changes in
+replace_triggered_by"; and each module's first-boot record must depend on what the machine is made
+from (vSphere: the VM; TrueNAS: the stop step, after the image, the seed, the VM and its devices;
+Scaleway: the size gate, the registered image, the security group and the addresses), read
+from its configuration, as a mocked apply cannot be refused after its plan.
+
 The examples' `.terraform.lock.hcl` files hold the cloud providers' checksums (linux and darwin,
-amd64 and arm64). The stowage provider's 0.15.1 are written there from its release (its zips,
-checked with `gpgv` against the release key), never from a local build. `make validate` runs on a
+amd64 and arm64). The stowage provider's are written there from its release (its zips, checked
+with `gpgv` against the release key), never from a local build: the modules need 0.16.0, not
+released yet, so the locks hold no stowage block until it is (`make check` runs meanwhile with
+`TOFU_CLI_CONFIG` naming a filesystem mirror holding a build of it). `make validate` runs on a
 copy of the tree under `.terraform/validate/` (`rsync`), so `init` never changes a tracked lock
 file.
 
 CI (`.github/workflows/ci.yml`, on every push and pull request) runs `make check` with OpenTofu
-1.13.11 and the stowage provider's signed 0.15.1 release in OpenTofu's local mirror, its `SHA256SUMS`
-checked with `gpgv` against the release key alone. It runs nothing live.
+1.13.11 and the stowage provider's signed release named by its `PROVIDER_VERSION` in OpenTofu's
+local mirror, its `SHA256SUMS` checked with `gpgv` against the release key alone; that is 0.15.1
+until 0.16.0 is released and moves with that release (until then CI cannot init the modules). It
+runs nothing live.
 
 The tests cover:
 
@@ -680,7 +773,16 @@ The tests cover:
   made or read), then made: the box, the remake list, the ISO named by the seed on the datastore
   and on the CD-ROM, built for real in `seed_dir` and removed once uploaded; a restore keeping the
   address and MACs; a NIC role, network, MAC, address, gateway, secondary address or hostname
-  changed after the seed refused; `power = "off"`, a disk file that is not an OVA, a fractional
+  changed after the seed refused; made with power off but running for its install; a power-off
+  and a power-on plan (`-refresh=false`) changing `stowage_vm_power`'s and the install's `power`,
+  each known, the module's records and the VM's settings as they were; powered off
+  and on; more cpus applied while off, the VM's power off after it (the power made again there,
+  and updated in place in a power plan, `tests/power-plans.sh` checks); a reconfigure planned
+  while on; a restore while off running the VM, and the apply ending it powering it off;
+  `power_ctl_path` (`~` expanded) run instead of the seed's, standing in for a seed naming no
+  installer or one whose capabilities do not name `vsphere-power`, each refused without it, and `""` refused;
+  `power_timeout` given as the power's timeouts (`""` refused), and a 9m `shutdown_timeout` planned with the
+  provider's; a disk file that is not an OVA, a fractional
   `disk_gib`, `extra_nics` without `primary_role` or with its role, an IPv6 extra address, a MAC
   for an unknown role, in upper case or shared, an empty `primary_role`, a name with an
   underscore and an address without its prefix refused. `tests/steps.sh` runs `seed-iso.sh` for
@@ -693,4 +795,6 @@ The tests cover:
 Mocked providers give a resource the same values whenever it is made, so `tofu test` cannot tell
 a replacement from an update. On TrueNAS, that power changes `truenas_vm_power` and the install's
 `power` alone, in place (provider 0.13.0), and that a `-replace` over `remake` keeps the address
-and MACs are proved live; a restore is not yet, nor anything on Scaleway or vSphere.
+and MACs are proved live; a restore is not yet, nor anything on Scaleway or vSphere. On vSphere,
+neither a no-op from an update: what a power plan changes is asserted through its values, each
+known in the plan (an unknown fails the run).

@@ -19,13 +19,15 @@ fmt: ## tofu fmt, checked
 
 # modules/truenas's stop step runs at the tests' destroys for real, finding the release's
 # installer where the provider caches it: XDG_CACHE_HOME is a cache holding tests/fixtures/fake-stow
-# as the tests' installer. stop.sh reads XDG_CACHE_HOME on Linux alone.
+# as the tests' installer. stop.sh reads XDG_CACHE_HOME on Linux alone. tests/power-plans.sh then
+# reads modules/vsphere's power plans from tofu test -verbose (a replace an assertion cannot tell).
 test: ## tofu test, offline with mocked providers
 	@[ "$$(uname -s)" = Linux ] || { echo "make test: Linux alone (the stop step's cache is XDG_CACHE_HOME there)" >&2; exit 1; }
 	mkdir -p $(TEST_CACHE)/terraform-provider-stowage/installers/$(TEST_DIGEST)/linux-amd64
 	cp tests/fixtures/fake-stow $(TEST_CACHE)/terraform-provider-stowage/installers/$(TEST_DIGEST)/linux-amd64/ex-stow
 	$(TOFU) init -input=false
 	XDG_CACHE_HOME=$(TEST_CACHE) $(TOFU) test
+	XDG_CACHE_HOME=$(TEST_CACHE) TOFU=$(TOFU) sh tests/power-plans.sh
 
 # On a copy of the tree under .terraform/ (the modules' relative sources kept), so that init never
 # changes a tracked lock file; the copy's own .terraform directories stay between runs.
