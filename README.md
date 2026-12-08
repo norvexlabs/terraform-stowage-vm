@@ -707,16 +707,15 @@ from its configuration, as a mocked apply cannot be refused after its plan.
 
 The examples' `.terraform.lock.hcl` files hold the cloud providers' checksums (linux and darwin,
 amd64 and arm64). The stowage provider's are written there from its release (its zips, checked
-with `gpgv` against the release key), never from a local build: the modules need 0.16.0, not
-released yet, so the locks hold no stowage block until it is (`make check` runs meanwhile with
-`TOFU_CLI_CONFIG` naming a filesystem mirror holding a build of it). `make validate` runs on a
+with `gpgv` against the release key), never from a local build: 0.16.0's. A stowage release the
+modules need before it is released has no block until its release writes it (`make check` runs
+meanwhile with `TOFU_CLI_CONFIG` naming a filesystem mirror holding a build of it). `make validate` runs on a
 copy of the tree under `.terraform/validate/` (`rsync`), so `init` never changes a tracked lock
 file.
 
 CI (`.github/workflows/ci.yml`, on every push and pull request) runs `make check` with OpenTofu
 1.13.11 and the stowage provider's signed release named by its `PROVIDER_VERSION` in OpenTofu's
-local mirror, its `SHA256SUMS` checked with `gpgv` against the release key alone; that is 0.15.1
-until 0.16.0 is released and moves with that release (until then CI cannot init the modules). It
+local mirror, its `SHA256SUMS` checked with `gpgv` against the release key alone: 0.16.0. It
 runs nothing live.
 
 The tests cover:

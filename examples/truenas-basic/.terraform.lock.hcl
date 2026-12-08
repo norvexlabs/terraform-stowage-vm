@@ -1,6 +1,17 @@
 # This file is maintained automatically by "tofu init".
 # Manual edits may be lost in future updates.
 
+provider "registry.opentofu.org/norvexlabs/stowage" {
+  version     = "0.16.0"
+  constraints = "0.16.0, ~> 0.16.0"
+  hashes = [
+    "h1:F9rGbb7/wpWA5KwquhUe13vKA3gBNelec+B2eNRgaCU=",
+    "h1:hB3deEJKVRv2UWFRjQ5zie08/VNdNHo2XrZgy7dal2o=",
+    "h1:npyOX5Td+G1tV7cR+2BRNKynqJoX1lzW3Ij/UV0SvFE=",
+    "h1:veDH0QIvAWKkn1jtXi6b7Ye3MfLONTyB/0OF40hlzC0=",
+  ]
+}
+
 provider "registry.opentofu.org/truenas/truenas" {
   version     = "1.9.3"
   constraints = "1.9.3, ~> 1.9.3"
