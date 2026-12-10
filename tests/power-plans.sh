@@ -3,10 +3,10 @@
 # from an update): a power-only plan updates stowage_vm_power in place and neither updates nor
 # replaces anything else of the VM's; a change of the VM while off makes stowage_vm_power again
 # (replace_triggered_by), so the same apply powers off the VM vSphere's update powered on; and the
-# first-boot record of each module waits for what the machine is made from. Runs
-# tests/vsphere_power_plans.tftest.hcl; TOFU names OpenTofu, and the caller's environment is the
-# test's (make test: the initialised root and XDG_CACHE_HOME). Every case prints ok or FAIL; the
-# script exits 1 on any FAIL.
+# first-boot record of each module waits for what the machine is made from, and modules/truenas's
+# stop depends on every device of the VM. Runs tests/vsphere_power_plans.tftest.hcl; TOFU names
+# OpenTofu, and the root is initialised (make test). Every case prints ok or FAIL; the script exits
+# 1 on any FAIL.
 set -u
 tofu=${TOFU:-tofu}
 out=$(mktemp "${TMPDIR:-/tmp}/power-plans.XXXXXX")
@@ -69,7 +69,25 @@ first_boot_after() {
 	fi
 }
 first_boot_after vsphere vsphere_virtual_machine.vm
-first_boot_after truenas terraform_data.stop
+first_boot_after truenas stowage_truenas_vm_stop.vm
+# modules/truenas's stop depends on every device of the VM (a destroy stops the VM before any of
+# them goes; TrueNAS refuses to delete a running VM's device): its depends_on, whole, against the
+# module's truenas_vm_device resources.
+stop_deps=$(awk '/^resource "stowage_truenas_vm_stop" "vm" \{/ { f = 1; next } f && /^}/ { exit } f' modules/truenas/main.tf |
+	sed -n 's/^  depends_on *= \[\(.*\)\]$/\1/p' | tr ',' '\n' | sed 's/^ *//; s/ *$//' | grep -v '^$' | sort)
+devices=$(sed -n 's/^resource "truenas_vm_device" "\([^"]*\)" {$/truenas_vm_device.\1/p' modules/truenas/main.tf | sort)
+if [ -n "$devices" ] && [ "$stop_deps" = "$devices" ]; then
+	ok "truenas: the stop is destroyed before every device of the VM"
+else
+	fail "truenas: the stop's depends_on ($(echo $stop_deps)) is not every device ($(echo $devices))"
+fi
+# modules/truenas's power is made after the stop (so the stop's destroy comes after the power's).
+if awk '/^resource "truenas_vm_power" "vm" \{/ { f = 1; next } f && /^}/ { exit } f' modules/truenas/main.tf |
+	grep -qxF '  depends_on = [stowage_truenas_vm_stop.vm]'; then
+	ok "truenas: the power is made after the stop"
+else
+	fail "truenas: the power is made after the stop"
+fi
 first_boot_after scaleway terraform_data.size scaleway_instance_image.disk scaleway_instance_security_group.vm scaleway_instance_ip.v4 scaleway_instance_ip.v6
 # Scaleway's record waits for the seed by its precondition's reference (depends_on = [module.core]
 # would cycle): that line, whole.

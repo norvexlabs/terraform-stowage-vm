@@ -3,7 +3,8 @@
 Shared OpenTofu modules that make one Stowage release run as one VM (a **box**) and output it
 in the shape stowage-deploy's root contract (v1) needs. Every product root composes its boxes
 from these modules instead of keeping its own copy. Built on the `norvexlabs/stowage` provider
-0.16.0 (`modules/vsphere`'s power needs its `stowage_vm_power`).
+0.17.0 (`modules/vsphere`'s power needs its `stowage_vm_power` through vCenter's API,
+`modules/truenas`'s stop its `stowage_truenas_vm_stop`).
 
 ## The stack, end to end
 
@@ -69,14 +70,16 @@ source trust the digest pinned, and read no signature.
 The root configures the providers. `stowage` takes the root contract's `registry_pull_user`,
 `registry_pull_password` and `release_public_key_files`; `scaleway` takes `project` and the
 zone; `truenas` takes `insecure` (a self-signed certificate) and reads its endpoint and API key from
-the environment (`TRUENAS_ENDPOINT`, `TRUENAS_API_KEY`); `vsphere` reads vCenter and its account from
+the environment (`TRUENAS_ENDPOINT`, `TRUENAS_API_KEY`), which modules/truenas's stop before a
+destroy reads too, with `TRUENAS_INSECURE_SKIP_VERIFY=1` (or `TRUENAS_CA_CERT`) exported for a
+self-signed certificate: `insecure` does not reach it; `vsphere` reads vCenter and its account from
 the environment (`VSPHERE_SERVER`, `VSPHERE_USER`, `VSPHERE_PASSWORD`, and
 `VSPHERE_ALLOW_UNVERIFIED_SSL` for a self-signed certificate). The modules declare none of these: a module that configured a provider could not be
 repeated with `for_each`. A root that gives two boxes different registries passes an aliased
 provider (`providers = { stowage = stowage.icar }`).
 
 The provider is in no registry yet. Install its signed release into OpenTofu's local mirror
-(`~/.terraform.d/plugins/registry.opentofu.org/norvexlabs/stowage/0.16.0/<os>_<arch>/`).
+(`~/.terraform.d/plugins/registry.opentofu.org/norvexlabs/stowage/0.17.0/<os>_<arch>/`).
 
 ## The `self_address` convention
 
@@ -278,7 +281,7 @@ addressing; null: DHCP), `interfaces` (role → the seed's NIC spec; null: none)
 (null: UTC). Its outputs: `box`, `user_data`, `install_id`, `install_power` (the install's
 `power`) and `seed`. Its `seed` output gives a cloud module what it makes the server from: `id`, `name` (the project's), `installer`,
 `hostname`, `short_name`, `version`, `disk`, `disk_file`, `app_gib`, `size`, `firewall`,
-`meta_data` (the NoCloud meta-data beside `user_data`), `ctl_path`, `interfaces`, `nics`, `capabilities` (what the Stowage that built the release offers: modules/vsphere tests `vsphere-power`) and
+`meta_data` (the NoCloud meta-data beside `user_data`), `ctl_path`, `interfaces`, `nics`, `capabilities` (what the Stowage that built the release offers; no module reads it) and
 `network` (the seed's `address`, `gateway` and `dns`).
 
 ## Outputs (`modules/scaleway`)
@@ -330,10 +333,11 @@ recommended, a warning (`check.size`). The zvol only grows: truenas/truenas upda
 place, and a smaller `disk_gib` fails at apply, as TrueNAS refuses it, before anything else
 changes (the VM, its devices, power and install all wait for the zvol).
 
-**What is made**, by `truenas/truenas` and, for what it cannot declare, the seed's `ctl_path`
-(`<short>-stow vm truenas import-image|seed|stop`, run by `local-exec` with
+**What is made**, by `truenas/truenas` and, for what it cannot declare, the seed's `ctl_path` at
+the create (`<short>-stow vm truenas import-image|seed`, run by `local-exec` with
 `TRUENAS_INSECURE_SKIP_VERIFY` from `insecure`, reading `TRUENAS_ENDPOINT` and `TRUENAS_API_KEY`
-from the environment):
+from the environment) and the stowage provider's `stowage_truenas_vm_stop` at a destroy (its
+variables all from the environment, `TRUENAS_INSECURE_SKIP_VERIFY` included):
 
 - `truenas_dataset.staging` (`<pool>/<parent_dataset>/<name>-staging`, the name without its dashes, lower-cased): the uploads;
 - `truenas_zvol.disk` (`<pool>/<parent_dataset>/<name>`), into which `import-image` writes the
@@ -351,23 +355,16 @@ from the environment):
   at 128 KiB each: 120000 bytes or more is refused at plan. On the host the ISO is named by the
   seed (its one-time key's fingerprint): a new seed is a new file;
 - `truenas_vm.vm` (UEFI, host CPU passthrough, `autostart`), its disk, NICs and seed CD-ROM;
-- `terraform_data.stop`, whose destroy runs `stop` before the devices go (TrueNAS refuses to
-  delete a running VM's device), through `stop.sh`, whose text the state holds (a destroy never
-  depends on the module's files still being where they were). It records the installer by its
-  identity in the provider's cache, `installer:<digest>/<short>-stow` (the seed's installer digest
-  and short name), so every operator's state
-  holds the same value, and finds it at the destroy where the provider keeps it on the machine
-  running it:
-  Go's user cache directory's `terraform-provider-stowage/installers/<digest>/<GOOS>-<GOARCH>/`
-  (`$XDG_CACHE_HOME`, absolute, or `~/.cache` on Linux; `~/Library/Caches` on macOS). Each build
-  there is tried in turn: one that cannot execute on this machine (exit status 126 or 127: another
-  machine's build, a `noexec` mount, no execute permission) gives way to the next, and the first
-  that runs decides the step, its failure included. None there, or none that runs, fails the
-  destroy naming `tofu apply -refresh-only` (the seed's refresh fetches this machine's build into
-  this user's cache), `noexec` and permissions when builds were tried, and
-  `TRUENAS_VM_STOPPED=<the VM's id>`: set once the VM is stopped on TrueNAS, it skips the step for
-  that VM alone. Another OS, a relative `XDG_CACHE_HOME` and no `HOME` are refused naming the cause
-  and `TRUENAS_VM_STOPPED`. A recorded value not in that form is refused, naming `TRUENAS_VM_STOPPED`;
+- `stowage_truenas_vm_stop.vm`, whose destroy stops the VM before its devices go (TrueNAS refuses
+  to delete a running VM's device, and `truenas_vm_power`'s destroy leaves it running): the stowage
+  provider does it through TrueNAS's API, with no installer, whatever release made the VM, reading
+  `TRUENAS_ENDPOINT` (or `TRUENAS_URL`) and `TRUENAS_API_KEY` as `truenas/truenas` does, at the
+  destroy alone, and `TRUENAS_INSECURE_SKIP_VERIFY` from the environment, not from `insecure`
+  (export it for a self-signed certificate). A VM stopped or gone already is left as
+  it is; one it cannot stop fails the destroy, naming its state, and its devices stay (stop it on
+  TrueNAS, then destroy again). A box made by an earlier version of this module gains it at its
+  first apply with this one (its old stop step is dropped without running): make that apply on
+  its own, before any restore or removal, which needs the stop in state to delete the devices;
 - `truenas_vm_power.vm`, restarted when the disk, size, a NIC or the seed changes.
 
 **Power** is `truenas_vm_power`'s `running` (`box.server`) and the install's `power`, as on
@@ -407,7 +404,7 @@ The core's release and install inputs as in `modules/scaleway` (from `installer`
 | `macs` | map(string) | `{}` | role → MAC (lower case); others derived |
 | `cpus`, `memory_mib`, `disk_gib` | number | null | the size; null: the release's |
 | `disk_dir` | string | `~/.cache/terraform-stowage-vm/disks` | where the release's disk is written (GBs) |
-| `insecure` | bool | false | the host's certificate is self-signed (the steps) |
+| `insecure` | bool | false | the host's certificate is self-signed (the create's steps; the stop before a destroy reads `TRUENAS_INSECURE_SKIP_VERIFY=1` from the environment instead: export it too) |
 | `force_destroy` | bool | true | a destroy deletes the zvol and staging dataset with their snapshots |
 | `ipv6` | bool | false | IPv6 on in the seed (SLAAC) |
 | `timezone` | string | null | the VM's IANA time zone; null: UTC |
@@ -426,7 +423,7 @@ The core's release and install inputs as in `modules/scaleway` (from `installer`
 ## `modules/vsphere`
 
 One box on VMware vSphere, made with `vmware/vsphere` 2.18.0 through vCenter (an OVA deployment
-needs it; a lone ESXi host is not enough), and its power with `norvexlabs/stowage` 0.16.0's
+needs it; a lone ESXi host is not enough), and its power with `norvexlabs/stowage` 0.17.0's
 `stowage_vm_power`. **Tested offline only**: `tofu test` under mocked providers. It is not proven
 on a live vCenter yet: not made, powered off and on, remade by `-replace` or destroyed for real.
 
@@ -448,10 +445,11 @@ leaves none; one that fails after the record, at the first start, is retried as 
 `power = "on"` or `-replace` of `<self_address>.terraform_data.first_boot[0]`) and the
 order of a power-off included: the VM is powered off before the install records `off`.
 `vmware/vsphere` cannot power a VM off (`vsphere_virtual_machine`'s `power_state` is read-only),
-so `stowage_vm_power` runs a release's installer on the machine running OpenTofu, `<short>-stow
-vm vsphere power` ([`stowage_vm_power`](https://github.com/norvexlabs/terraform-provider-stowage/blob/main/docs/resources/vm_power.md)),
-with the `VSPHERE_*` variables of its environment (the account needs
-`VirtualMachine.Interact.PowerOn` and `.PowerOff` on the VM):
+so the stowage provider powers it itself through vCenter's REST API (vCenter 7.0 Update 2 or
+later), with no installer ([`stowage_vm_power`](https://github.com/norvexlabs/terraform-provider-stowage/blob/main/docs/resources/vm_power.md)),
+reading the `VSPHERE_*` variables of its environment as `vmware/vsphere` does, at every create,
+refresh and power change: they are needed for every plan, not only for `vmware/vsphere` (the
+account needs `VirtualMachine.Interact.PowerOn` and `.PowerOff` on the VM):
 - off asks the guest to shut down through VMware Tools (the OS bundle runs `open-vm-tools`) and
   forces the VM off after `shutdown_timeout` (default `5m`), when Tools do not run, or when it is
   suspended; `force_off = false` fails that apply instead, the VM left as it is. On starts it (or
@@ -462,23 +460,10 @@ with the `VSPHERE_*` variables of its environment (the account needs
 - a power change updates `stowage_vm_power` in place and the install's `power`, nothing else,
   nothing unknown in the plan; a VM powered on or off in vCenter by hand is brought back to
   `power` by the next refreshing apply;
-- the installer that runs it is that of a release with a kairos shape built by **Stowage 0.61.0
-  or later**. By default it is the seed's `ctl_path`, which stays the first release's: the seed is
-  made once and an upgrade does not change it. The seed's `capabilities` are its installer's (the
-  seed always comes from it): a seed whose `capabilities` do not name `vsphere-power` (a release
-  built by an earlier Stowage) is refused, naming `power_ctl_path`, and so is a seed naming no
-  installer for this machine (its `ctl_path` is null without the provider's user cache
-  directory). Both refusals are the VM's preconditions: before the VM is made, at plan when the
-  seed is known, else at the apply's start, once the seed is made and before the VM (and its
-  first-boot record, made after the VM, so the retry is a first boot still). `power_ctl_path`
-  gives another installer on this machine: that of a release with a kairos shape built by Stowage
-  0.61.0 or later (a Docker-only release's installer has no vm verbs), e.g. a later release's
-  `stowage_vm_seed` `ctl_path` (the command does not depend on the release; given, it is not
-  checked, and an older one fails the apply naming that release), `~` expanded;
-- `stowage_vm_power.ctl_path` holds this machine's path in state, the one exception beside the
-  create-time paths below: the provider plans the planning machine's installer on purpose (a path
-  of another machine's state reads nothing at refresh), so another operator's plan updates the
-  power in place, which runs the command for the power the VM already has;
+- the power is the stowage provider's own, through vCenter's REST API (`VSPHERE_SERVER`,
+  `VSPHERE_USER`, `VSPHERE_PASSWORD` and `VSPHERE_ALLOW_UNVERIFIED_SSL`, as `vmware/vsphere` reads
+  them): no installer runs, so a VM of any release is powered the same way, and nothing about it
+  depends on the release that made it;
 - **a change of the VM while it is off boots it.** `vmware/vsphere`'s update of the VM (any setting
   or device it writes: the size, the description, the CD-ROM, a setting changed in vCenter that a
   refreshing apply undoes, …) powers the VM on once it has reconfigured it. Any planned update or
@@ -500,8 +485,7 @@ with the `VSPHERE_*` variables of its environment (the account needs
 apply with this one, `stowage_vm_power` and the first-boot record, made by that
 apply; its `box.server` becomes the power. The new first-boot record makes that apply a first boot:
 the VM is powered on, and the install records `on`, whatever `power` says. Apply it once with
-`power = "on"` before any power plan, giving `power_ctl_path` if the box's seed is a release built
-by a Stowage before 0.61.0.
+`power = "on"` before any power plan.
 
 **NICs**, as on TrueNAS, by role: the primary NIC on `network`; each `extra_nics` role on its own
 `network`, with a static address or none; `primary_role` names the primary's role, and
@@ -591,7 +575,6 @@ likewise. Its own:
 | `shutdown_timeout` | string | `"5m"` | how long the guest's shutdown may take at power off before the VM is forced off: a Go duration past zero (`90s`, `5m`), a minute under `power_timeout` at least (9m at most with its default) |
 | `force_off` | bool | true | power off forces the VM off when its shutdown runs out of time, Tools do not run or it is suspended; false: that apply fails instead |
 | `power_timeout` | string | null | how long a power run may take (`timeouts.create`, `.update`), a Go duration at least a minute past `shutdown_timeout`; null: the provider's, 10m |
-| `power_ctl_path` | string | null | the installer `stowage_vm_power` runs (from a release built by Stowage 0.61.0 or later), `~` expanded; null: the seed's `ctl_path`, refused unless its capabilities name `vsphere-power`; `""` refused |
 | `ipv6` | bool | false | IPv6 on in the seed (SLAAC) |
 | `timezone` | string | null | the VM's IANA time zone; null: UTC |
 
@@ -613,11 +596,10 @@ likewise. Its own:
 - **One install** carries a kit (`kit`), given material (`given`) or neither: the provider refuses
   a kit beside given material once both are known (provider 0.14.0; 0.13.0 refuses them whenever
   either is unknown, as a module's inputs are under `tofu validate`, so this module needs 0.14.0 or later).
-- **The stop step's installer** is recorded as `installer:<digest>/<short>-stow`: the seed's
-  `installer` digest (its 64 hex digits, after `@sha256:`) and its `short_name`, the directory and
-  program [`stowage_vm_seed`'s `ctl_path`](https://github.com/norvexlabs/terraform-provider-stowage/blob/main/docs/resources/vm_seed.md)
-  names in the provider's cache. Never `ctl_path` itself, which names the cache of the machine
-  that plans.
+- **No installer outlives the create**: the seed's `ctl_path` (the creating release's installer on
+  this machine) runs `vm truenas import-image|seed` at the create alone; the power
+  (`stowage_vm_power`) and the stop before a destroy (`stowage_truenas_vm_stop`) are the provider's
+  own, through the hypervisor's API, whatever release the box runs.
 - **`ssh_allow`** is always `ssh_sources`. An OS without the ssh-allow verb
   is the provider's to answer
   ([`stowage_vm_install`'s `ssh_allow`](https://github.com/norvexlabs/terraform-provider-stowage/blob/main/docs/resources/vm_install.md)):
@@ -684,16 +666,12 @@ repository.
 make check        # all of the below (TOFU=<path> names OpenTofu 1.13 or later; default tofu;
                   # TOFU_CLI_CONFIG=<file> is passed as TF_CLI_CONFIG_FILE, e.g. a filesystem mirror of a provider not released yet)
 make fmt          # tofu fmt -check -recursive
-make test         # tofu init, then tofu test: offline, mocked stowage, scaleway, truenas and vsphere providers (Linux); then tests/power-plans.sh
+make test         # tofu init, then tofu test: offline, mocked stowage, scaleway, truenas and vsphere providers; then tests/power-plans.sh
 make validate     # each example's init -backend=false and validate, on a copy of the tree (rsync)
-make steps        # tests/steps.sh: modules/truenas's stop.sh and seed-upload.sh, modules/vsphere's seed-iso.sh, run for real (xorriso, perl)
+make steps        # tests/steps.sh: modules/truenas's seed-upload.sh, modules/vsphere's seed-iso.sh, run for real (xorriso, perl)
 make package      # the module package's tree under .terraform/package (make push publishes it)
 ```
 
-`make test` runs `tofu test` with `XDG_CACHE_HOME` set to a cache under `.terraform/` that holds
-`tests/fixtures/fake-stow` where the provider would keep the tests' installer: the stop step runs
-at the tests' destroys, and finds it there as it finds a real one (Linux alone: on macOS, the stop
-step reads `~/Library/Caches`). A bare `tofu test` fails at that destroy.
 
 `make test` then runs `tests/power-plans.sh`, which reads two of
 `tests/vsphere_power_plans.tftest.hcl`'s plans from `tofu test -verbose` (an assertion cannot tell
@@ -707,7 +685,7 @@ from its configuration, as a mocked apply cannot be refused after its plan.
 
 The examples' `.terraform.lock.hcl` files hold the cloud providers' checksums (linux and darwin,
 amd64 and arm64). The stowage provider's are written there from its release (its zips, checked
-with `gpgv` against the release key), never from a local build: 0.16.0's. A stowage release the
+with `gpgv` against the release key), never from a local build: 0.17.0's. A stowage release the
 modules need before it is released has no block until its release writes it (`make check` runs
 meanwhile with `TOFU_CLI_CONFIG` naming a filesystem mirror holding a build of it). `make validate` runs on a
 copy of the tree under `.terraform/validate/` (`rsync`), so `init` never changes a tracked lock
@@ -715,7 +693,7 @@ file.
 
 CI (`.github/workflows/ci.yml`, on every push and pull request) runs `make check` with OpenTofu
 1.13.11 and the stowage provider's signed release named by its `PROVIDER_VERSION` in OpenTofu's
-local mirror, its `SHA256SUMS` checked with `gpgv` against the release key alone: 0.16.0. It
+local mirror, its `SHA256SUMS` checked with `gpgv` against the release key alone: 0.17.0. It
 runs nothing live.
 
 The tests cover:
@@ -728,7 +706,6 @@ The tests cover:
 - given material going to the one install, named in `box.remake`; a kit expected at a first
   install (`kit_version`);
 - `ssh_allow` always given, whatever the seed's first-boot list;
-- the stop step's installer: the seed's digest and short name, never a later installer's nor `ctl_path`;
 - the published image, the registered one, and `image_id`;
 - tags, and the disk size against the seed's `disk_gib`;
 - the firewall's ports;
@@ -746,17 +723,12 @@ The tests cover:
   unknown role or in upper case, a name with a dash and an address without its prefix refused.
   The `vm truenas` steps run for real against `tests/fixtures/fake-stow`, which refuses a step
   the module does not give the environment Stowage's step reads (the endpoint and key are
-  inherited, never given). The stop step's installer recorded by its identity; a seed with no
-  installer for this machine, a bridge or MAC changed after the create, two roles sharing a MAC,
-  an extra NIC with the primary's role, an empty `primary_role` and an IPv6 extra address
-  refused; the stop step holding its script's text.
-- `tests/steps.sh`: `stop.sh` finding the installer in the cache of each OS it knows (a fake
-  `uname`: `~/.cache` or `XDG_CACHE_HOME` on Linux, `~/Library/Caches` on macOS whatever
-  `XDG_CACHE_HOME` says); a value that is a path, refused and never run; a build that cannot execute (126) giving way to the next,
-  a build that runs and fails deciding the step; none that runs, one without its execute
-  permission, a missing installer, an unknown OS, a relative `XDG_CACHE_HOME` and no `HOME`
-  failing with a hint that works; `TRUENAS_VM_STOPPED` skipping that VM alone. `seed-upload.sh`
-  uploading a NoCloud ISO (volume `cidata`, user-data, meta-data) to `SEED_PATH`; nothing of the
+  inherited, never given). The stop holding the VM's id, made after every device
+  and before the power (`tests/power-plans.sh` compares its `depends_on` with the module's devices);
+  a seed with no installer for this machine, a bridge or MAC changed after the create, two roles
+  sharing a MAC, an extra NIC with the primary's role, an empty `primary_role` and an IPv6 extra
+  address refused.
+- `tests/steps.sh`: `seed-upload.sh` uploading a NoCloud ISO (volume `cidata`, user-data, meta-data) to `SEED_PATH`; nothing of the
   seed on disk while it uploads, nor after an upload that succeeds or fails; the step's process
   the installer's, so INT, TERM, HUP and KILL stop the upload at once. Not tested: the refusal
   without `/dev/fd` (a test cannot unmount `/proc`).
@@ -778,8 +750,8 @@ The tests cover:
   and on; more cpus applied while off, the VM's power off after it (the power made again there,
   and updated in place in a power plan, `tests/power-plans.sh` checks); a reconfigure planned
   while on; a restore while off running the VM, and the apply ending it powering it off;
-  `power_ctl_path` (`~` expanded) run instead of the seed's, standing in for a seed naming no
-  installer or one whose capabilities do not name `vsphere-power`, each refused without it, and `""` refused;
+  the power the provider's (no installer), a seed naming no installer for this machine or whose
+  capabilities do not name `vsphere-power` planned all the same;
   `power_timeout` given as the power's timeouts (`""` refused), and a 9m `shutdown_timeout` planned with the
   provider's; a disk file that is not an OVA, a fractional
   `disk_gib`, `extra_nics` without `primary_role` or with its role, an IPv6 extra address, a MAC

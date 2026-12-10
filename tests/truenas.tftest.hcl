@@ -199,45 +199,6 @@ run "an_ipv6_extra_nic_address_is_refused" {
   expect_failures = [var.extra_nics]
 }
 
-run "the_stop_step_records_the_installer_by_its_identity" {
-  command = plan
-  module {
-    source = "./modules/truenas"
-  }
-  variables {
-    installer = "registry.example.net/ex/ex-installer@sha256:2222222222222222222222222222222222222222222222222222222222222222"
-  }
-  override_resource {
-    target = module.core[0].stowage_vm_seed.vm
-    values = {
-      short_name       = "ex"
-      version          = "2026.12.1"
-      known_hosts_line = "vm-seed-host-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIICzc36zJxWVdRkJrpBjULCBDeG4RTNgtmKaq46v67n+"
-      ctl_path         = "/home/op/.cache/terraform-provider-stowage/installers/2222222222222222222222222222222222222222222222222222222222222222/linux-amd64/ex-stow"
-      user_data        = "#cloud-config\n"
-      meta_data        = "instance-id: demo1\n"
-      disk             = { truenas = { format = "qcow2", image = "r/ex-disk@sha256:ab", os_gib = 22, image_gib = null, disk_gib = 42, cloud_image = null } }
-      disk_file        = { path = "/d/ex.qcow2", format = "qcow2", sha256 = "ab00000000000000000000000000000000000000000000000000000000000000", image_gib = null, disk_gib = 42 }
-      size             = { cpus = { min = 2, recommended = 2 }, memory_mib = { min = 2048, recommended = 4096 }, app_gib = { min = 10, recommended = 20 } }
-    }
-  }
-  assert {
-    condition     = terraform_data.stop[0].input.ctl == "installer:2222222222222222222222222222222222222222222222222222222222222222/ex-stow"
-    error_message = "the stop step's installer: its digest and name in the provider's cache, the same in every operator's state"
-  }
-}
-
-run "the_stop_step_never_records_the_seeds_path" {
-  command = plan
-  module {
-    source = "./modules/truenas"
-  }
-  assert {
-    condition     = terraform_data.stop[0].input.ctl == "installer:1111111111111111111111111111111111111111111111111111111111111111/ex-stow" && strcontains(terraform_data.stop[0].input.script, "vm truenas stop")
-    error_message = "the stop step records the seed's installer by its identity, whatever path ctl_path names on this machine, beside the stop script itself"
-  }
-}
-
 run "an_extra_nic_with_the_primarys_role_is_refused" {
   command = plan
   module {
@@ -450,7 +411,7 @@ run "made" {
       "module.app.truenas_vm.vm[0]",
       "module.app.truenas_vm_device.disk[0]",
       "module.app.truenas_vm_device.seed[0]",
-      "module.app.terraform_data.stop[0]",
+      "module.app.stowage_truenas_vm_stop.vm[0]",
       "module.app.truenas_vm_device.nic[\"primary\"]",
       "terraform_data.created",
       "module.app.module.core[0].stowage_vm_install.vm",
@@ -476,8 +437,8 @@ run "made" {
     error_message = "the CD-ROM is the seed ISO, the disk the zvol"
   }
   assert {
-    condition     = terraform_data.stop[0].input.ctl == "installer:1111111111111111111111111111111111111111111111111111111111111111/ex-stow" && terraform_data.stop[0].input.vm_id == "7"
-    error_message = "the stop step holds its program and the VM's id, for the destroy"
+    condition     = stowage_truenas_vm_stop.vm[0].vm_id == 7
+    error_message = "the stop holds the VM's id, for the destroy"
   }
   assert {
     condition     = output.install_power == "on"
@@ -553,7 +514,7 @@ run "restored" {
       truenas_vm.vm[0],
       truenas_vm_device.disk[0],
       truenas_vm_device.seed[0],
-      terraform_data.stop[0],
+      stowage_truenas_vm_stop.vm[0],
       truenas_vm_device.nic["primary"],
       module.core[0].stowage_vm_install.vm,
       module.core[0].stowage_vm_seed.vm,
@@ -654,9 +615,9 @@ run "a_mac_changed_after_the_create_is_refused" {
   expect_failures = [terraform_data.nics_made]
 }
 
-# The seed is made once: a later installer leaves it, and the stop step records the seed's
-# installer, the one the provider caches for this VM, never the later one.
-run "a_later_installer_leaves_the_stop_step_on_the_seeds" {
+# The seed is made once: a later installer leaves it, its ctl_path and the disk's step as the
+# creating release made them.
+run "a_later_installer_leaves_the_seed_and_the_steps" {
   command = plan
   module {
     source = "./modules/truenas"
@@ -665,7 +626,7 @@ run "a_later_installer_leaves_the_stop_step_on_the_seeds" {
     installer = "registry.example.net/ex/ex-installer@sha256:2222222222222222222222222222222222222222222222222222222222222222"
   }
   assert {
-    condition     = terraform_data.stop[0].input.ctl == "installer:1111111111111111111111111111111111111111111111111111111111111111/ex-stow"
-    error_message = "the stop step: the seed's installer, which a later installer does not change"
+    condition     = strcontains(module.core[0].seed.installer, "1111111111111111111111111111111111111111111111111111111111111111") && module.core[0].seed.ctl_path == "tests/fixtures/fake-stow"
+    error_message = "a later installer changes the seed or its ctl_path"
   }
 }

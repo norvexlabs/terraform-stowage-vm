@@ -360,7 +360,7 @@ run "a_seed_disk_other_than_an_ova_is_refused" {
   expect_failures = [vsphere_virtual_machine.vm]
 }
 
-run "the_power_runs_the_seeds_installer_on_the_vm" {
+run "the_power_is_the_providers_on_the_vm" {
   command = plan
   module {
     source = "./modules/vsphere"
@@ -370,12 +370,12 @@ run "the_power_runs_the_seeds_installer_on_the_vm" {
     force_off        = false
   }
   assert {
-    condition     = stowage_vm_power.vm[0].platform == "vmware" && stowage_vm_power.vm[0].ctl_path == "tests/fixtures/fake-stow" && stowage_vm_power.vm[0].shutdown_timeout == "90s" && stowage_vm_power.vm[0].force_off == false
-    error_message = "the power: the seed's installer for this machine, on vmware, with the shutdown's timeout and force given"
+    condition     = stowage_vm_power.vm[0].platform == "vmware" && stowage_vm_power.vm[0].ctl_path == null && stowage_vm_power.vm[0].shutdown_timeout == "90s" && stowage_vm_power.vm[0].force_off == false
+    error_message = "the power: the provider's, through vCenter (no installer), on vmware, with the shutdown's timeout and force given"
   }
 }
 
-run "a_seed_without_an_installer_for_this_machine_is_refused" {
+run "a_seed_without_an_installer_for_this_machine_is_planned" {
   command = plan
   module {
     source = "./modules/vsphere"
@@ -395,61 +395,10 @@ run "a_seed_without_an_installer_for_this_machine_is_refused" {
       size             = { cpus = { min = 2, recommended = 2 }, memory_mib = { min = 2048, recommended = 4096 }, app_gib = { min = 10, recommended = 20 } }
     }
   }
-  expect_failures = [vsphere_virtual_machine.vm]
-}
-
-run "a_seed_without_an_installer_for_this_machine_is_planned_with_power_ctl_path" {
-  command = plan
-  module {
-    source = "./modules/vsphere"
-  }
-  override_resource {
-    target = module.core[0].stowage_vm_seed.vm
-    values = {
-      short_name       = "ex"
-      version          = "2026.12.1"
-      known_hosts_line = "vm-seed-host-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIICzc36zJxWVdRkJrpBjULCBDeG4RTNgtmKaq46v67n+"
-      capabilities     = ["ssh-allow", "vsphere-power"]
-      ctl_path         = null
-      user_data        = "#cloud-config\n"
-      meta_data        = "instance-id: demo1\n"
-      disk             = { vmware = { format = "ova", image = "r/ex-disk@sha256:ab", os_gib = 22, image_gib = 40, disk_gib = 42, cloud_image = null } }
-      disk_file        = { path = "/d/ex.ova", format = "ova", sha256 = "ab00000000000000000000000000000000000000000000000000000000000000", image_gib = 40, disk_gib = 42 }
-      size             = { cpus = { min = 2, recommended = 2 }, memory_mib = { min = 2048, recommended = 4096 }, app_gib = { min = 10, recommended = 20 } }
-    }
-  }
-  variables {
-    power_ctl_path = "/opt/stowage/later-stow"
-  }
   assert {
-    condition     = stowage_vm_power.vm[0].ctl_path == "/opt/stowage/later-stow"
-    error_message = "power_ctl_path stands in for a seed naming no installer for this machine"
+    condition     = stowage_vm_power.vm[0].ctl_path == null
+    error_message = "the power needs no installer on this machine"
   }
-}
-
-run "power_ctl_path_runs_another_installer_than_the_seeds" {
-  command = plan
-  module {
-    source = "./modules/vsphere"
-  }
-  variables {
-    power_ctl_path = "/opt/stowage/later-stow"
-  }
-  assert {
-    condition     = stowage_vm_power.vm[0].ctl_path == "/opt/stowage/later-stow" && module.core[0].seed.ctl_path == "tests/fixtures/fake-stow"
-    error_message = "power_ctl_path: the power runs it, the seed keeps its own"
-  }
-}
-
-run "an_empty_power_ctl_path_is_refused" {
-  command = plan
-  module {
-    source = "./modules/vsphere"
-  }
-  variables {
-    power_ctl_path = ""
-  }
-  expect_failures = [var.power_ctl_path]
 }
 
 run "an_empty_power_timeout_is_refused" {
@@ -463,9 +412,9 @@ run "an_empty_power_timeout_is_refused" {
   expect_failures = [var.power_timeout]
 }
 
-# A seed whose release's Stowage has no `vm vsphere power` (no vsphere-power capability) is refused
-# before the VM is made, unless power_ctl_path names another installer.
-run "a_seed_without_vsphere_power_is_refused" {
+# A seed whose release's Stowage has no `vm vsphere power` (no vsphere-power capability): planned,
+# the provider powers any release's VM.
+run "a_seed_without_vsphere_power_is_planned" {
   command = plan
   module {
     source = "./modules/vsphere"
@@ -484,36 +433,10 @@ run "a_seed_without_vsphere_power_is_refused" {
       disk_file        = { path = "/d/ex.ova", format = "ova", sha256 = "ab00000000000000000000000000000000000000000000000000000000000000", image_gib = 40, disk_gib = 42 }
       size             = { cpus = { min = 2, recommended = 2 }, memory_mib = { min = 2048, recommended = 4096 }, app_gib = { min = 10, recommended = 20 } }
     }
-  }
-  expect_failures = [vsphere_virtual_machine.vm]
-}
-
-run "a_seed_without_vsphere_power_is_planned_with_power_ctl_path" {
-  command = plan
-  module {
-    source = "./modules/vsphere"
-  }
-  override_resource {
-    target = module.core[0].stowage_vm_seed.vm
-    values = {
-      short_name       = "ex"
-      version          = "2026.12.1"
-      known_hosts_line = "vm-seed-host-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIICzc36zJxWVdRkJrpBjULCBDeG4RTNgtmKaq46v67n+"
-      capabilities     = ["ssh-allow"]
-      ctl_path         = "tests/fixtures/fake-stow"
-      user_data        = "#cloud-config\n"
-      meta_data        = "instance-id: demo1\n"
-      disk             = { vmware = { format = "ova", image = "r/ex-disk@sha256:ab", os_gib = 22, image_gib = 40, disk_gib = 42, cloud_image = null } }
-      disk_file        = { path = "/d/ex.ova", format = "ova", sha256 = "ab00000000000000000000000000000000000000000000000000000000000000", image_gib = 40, disk_gib = 42 }
-      size             = { cpus = { min = 2, recommended = 2 }, memory_mib = { min = 2048, recommended = 4096 }, app_gib = { min = 10, recommended = 20 } }
-    }
-  }
-  variables {
-    power_ctl_path = "~/bin/ex-stow"
   }
   assert {
-    condition     = stowage_vm_power.vm[0].ctl_path == pathexpand("~/bin/ex-stow")
-    error_message = "power_ctl_path, `~` expanded, runs the power for a seed without it"
+    condition     = stowage_vm_power.vm[0].platform == "vmware"
+    error_message = "a release without vm vsphere power is powered all the same"
   }
 }
 

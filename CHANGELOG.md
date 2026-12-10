@@ -3,6 +3,37 @@
 The modules' releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [SemVer](https://semver.org/).
 
+## [0.4.0]
+
+### Changed
+
+- The modules need provider 0.17.0 (`~> 0.17.0`): a root pinning the provider exactly moves its pin
+  and lock to 0.17.0 with the module.
+- modules/vsphere's power is the provider's own, through vCenter's API (the `VSPHERE_*` variables
+  `vmware/vsphere` reads): no installer runs, so a box of any release is powered, its seed's
+  capabilities no longer checked. Every plan's refresh now reads the power through vCenter
+  (`VSPHERE_*` exported where OpenTofu runs, vCenter 7.0 Update 2 or later). The first plan with
+  this version updates `stowage_vm_power` in place (its `ctl_path` taken out): it changes nothing
+  on the VM when the refresh reads `power`, and brings the VM to `power` when vCenter reports
+  otherwise (the VM powered by hand).
+- modules/truenas stops its VM before a destroy deletes its devices through the provider's
+  `stowage_truenas_vm_stop` (TrueNAS's API, the `TRUENAS_*` variables), with no installer:
+  a destroy no longer needs the release's installer on the machine running it, nor
+  `TRUENAS_VM_STOPPED`. The first plan with this version destroys the stop step it replaces
+  without running it (OpenTofu runs no provisioner of a block taken out of the configuration) and
+  makes `stowage_truenas_vm_stop`, the VM left running. `box.remake` names it in the step's place.
+  Apply that first plan on its own: a restore or a removal in the same apply has no stop in state
+  yet, so TrueNAS would refuse to delete the running VM's devices. The destroy reads
+  `TRUENAS_ENDPOINT` (or `TRUENAS_URL`), `TRUENAS_API_KEY` and `TRUENAS_INSECURE_SKIP_VERIFY` from
+  the environment: `insecure` (the module's and `truenas/truenas`'s) no longer reaches the stop, so
+  a self-signed host needs `TRUENAS_INSECURE_SKIP_VERIFY=1` (or `TRUENAS_CA_CERT`) exported, and a
+  root giving the endpoint and key to `truenas/truenas` as arguments exports them too.
+
+### Removed
+
+- modules/vsphere's `power_ctl_path`: the power runs no installer. A root still giving it fails
+  at plan (an unknown argument): remove it.
+
 ## [0.3.0] - 2026-12-08
 
 ### Added

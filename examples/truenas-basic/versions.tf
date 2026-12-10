@@ -15,13 +15,15 @@ terraform {
     # checksums are written into .terraform.lock.hcl from that release, not before it.
     stowage = {
       source  = "norvexlabs/stowage"
-      version = "0.16.0"
+      version = "0.17.0"
     }
   }
 }
 
 # The host's endpoint and API key come from the environment (TRUENAS_ENDPOINT, TRUENAS_API_KEY),
-# never from a file; the module's `vm truenas` steps read the same two.
+# never from a file; the module's `vm truenas` steps and stowage_truenas_vm_stop (at a destroy)
+# read the same two. With insecure = true, export TRUENAS_INSECURE_SKIP_VERIFY=1 too: the stop
+# reads it from the environment alone.
 provider "truenas" {
   insecure = var.insecure
 }

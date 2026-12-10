@@ -5,8 +5,8 @@
 # the ISO on its CD-ROM, by vmware/vsphere; the VM's power; and the core's install.
 #
 # vmware/vsphere cannot power a VM off (power_state is read-only) and its update of a VM powers it
-# on: the power is stowage_vm_power's, which runs a release's installer on this machine
-# (`<short>-stow vm vsphere power`: power_ctl_path, else the seed's ctl_path). A change of the VM
+# on: the power is stowage_vm_power's, kept by the stowage provider through vCenter's API (the
+# VSPHERE_* variables vmware/vsphere reads; no installer, whatever release made the VM). A change of the VM
 # while it is off boots it (vmware/vsphere's update), and the same apply powers it off again: the
 # power is made again after any update of the VM (replace_triggered_by).
 
@@ -144,14 +144,6 @@ module "core" {
 
 locals {
   seed = var.make ? module.core[0].seed : null
-  # The installer stowage_vm_power runs: power_ctl_path (`~` expanded), else the seed's (the first
-  # release's: the seed is made once). "-" when neither names one (the seed's is null on a machine
-  # without the provider's user cache directory): refused by stowage_vm_power's precondition before
-  # the provider reads it, never a missing argument.
-  ctl_path = var.make ? coalesce(var.power_ctl_path == null ? null : pathexpand(var.power_ctl_path), local.seed.ctl_path, "-") : null
-  # The seed's installer has `vm vsphere power` when the Stowage that built its release offers it:
-  # the seed's capabilities name it (a name tested, never a Stowage version compared).
-  seed_powers = var.make ? contains(coalesce(local.seed.capabilities, []), "vsphere-power") : false
   # The size: given, else the release's recommended; the disk never under the release's own
   # (os_gib plus the app's space, never under the OVA's capacity, image_gib, which vSphere does
   # not shrink).
@@ -373,16 +365,6 @@ resource "vsphere_virtual_machine" "vm" {
       condition     = length(distinct(values(local.macs))) == length(local.macs)
       error_message = "Two NICs take the same MAC (${jsonencode(local.macs)}): give macs for one of them, in 00:50:56:00:00:00 to 00:50:56:3f:ff:ff."
     }
-    # Before the VM is made (and its first-boot record): stowage_vm_power, made after it, runs this
-    # installer.
-    precondition {
-      condition     = local.ctl_path != "-"
-      error_message = "The seed names no installer for this machine (its ctl_path is null: the provider found no user cache directory to keep it in), and power_ctl_path is null. Give power_ctl_path (the installer of a release with a kairos shape built by Stowage 0.61.0 or later), or set XDG_CACHE_HOME or HOME, then plan again."
-    }
-    precondition {
-      condition     = var.power_ctl_path != null || local.seed_powers
-      error_message = "The seed's release was built by a Stowage without `vm vsphere power` (its capabilities do not name vsphere-power: a Stowage before 0.61.0), which stowage_vm_power runs. Give power_ctl_path: on this machine, the installer of a release with a kairos shape built by Stowage 0.61.0 or later, e.g. that release's stowage_vm_seed ctl_path."
-    }
     precondition {
       condition     = try(local.seed.disk_file.format, null) == "ova"
       error_message = "The seed's disk file is not an OVA (disk_file.format ${coalesce(try(local.seed.disk_file.format, null), "null")}): the release's vmware disk is one; check the seed's platform and disk_dir."
@@ -402,7 +384,6 @@ resource "vsphere_virtual_machine" "vm" {
 # nothing else. Its destroy leaves the VM as it is (the VM's own destroy powers it off).
 resource "stowage_vm_power" "vm" {
   count            = var.make ? 1 : 0
-  ctl_path         = local.ctl_path
   platform         = "vmware"
   vm               = vsphere_virtual_machine.vm[0].moid
   vm_uuid          = vsphere_virtual_machine.vm[0].id

@@ -54,16 +54,6 @@ variable "force_off" {
   nullable    = false
 }
 
-variable "power_ctl_path" {
-  description = "The installer stowage_vm_power runs on this machine (`<short>-stow vm vsphere power`), of a release with a kairos shape built by Stowage 0.61.0 or later (a Docker-only release's installer has no vm verbs), e.g. a later release's stowage_vm_seed ctl_path; `~` expanded. Needed when the seed's capabilities do not name vsphere-power. null: the seed's ctl_path, which stays the first release's (the seed is made once)."
-  type        = string
-  default     = null
-  validation {
-    condition     = var.power_ctl_path != ""
-    error_message = "power_ctl_path: the installer's path, or null (the seed's ctl_path)."
-  }
-}
-
 variable "gate" {
   description = "A value everything here is made after (the root's create checks, e.g. a terraform_data's id): a dependency alone. Give its address in remake_extra. null: none."
   type        = string

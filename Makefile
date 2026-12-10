@@ -1,8 +1,5 @@
 # The module's gates (CLAUDE.md, gate 1). OpenTofu 1.13 or later: TOFU names it.
 TOFU ?= tofu
-# The installer digest the tests' seeds name (tests/*.tftest.hcl's `installer`).
-TEST_DIGEST := 1111111111111111111111111111111111111111111111111111111111111111
-TEST_CACHE := $(CURDIR)/.terraform/test-cache
 # An OpenTofu CLI configuration (TF_CLI_CONFIG_FILE), e.g. a filesystem mirror holding a provider
 # not released yet. Empty: OpenTofu's own.
 TOFU_CLI_CONFIG ?=
@@ -17,17 +14,12 @@ check: fmt test validate steps ## every gate CI runs
 fmt: ## tofu fmt, checked
 	$(TOFU) fmt -check -recursive
 
-# modules/truenas's stop step runs at the tests' destroys for real, finding the release's
-# installer where the provider caches it: XDG_CACHE_HOME is a cache holding tests/fixtures/fake-stow
-# as the tests' installer. stop.sh reads XDG_CACHE_HOME on Linux alone. tests/power-plans.sh then
-# reads modules/vsphere's power plans from tofu test -verbose (a replace an assertion cannot tell).
+# tests/power-plans.sh then reads modules/vsphere's power plans from tofu test -verbose (a replace
+# an assertion cannot tell) and checks the modules' dependency orders.
 test: ## tofu test, offline with mocked providers
-	@[ "$$(uname -s)" = Linux ] || { echo "make test: Linux alone (the stop step's cache is XDG_CACHE_HOME there)" >&2; exit 1; }
-	mkdir -p $(TEST_CACHE)/terraform-provider-stowage/installers/$(TEST_DIGEST)/linux-amd64
-	cp tests/fixtures/fake-stow $(TEST_CACHE)/terraform-provider-stowage/installers/$(TEST_DIGEST)/linux-amd64/ex-stow
 	$(TOFU) init -input=false
-	XDG_CACHE_HOME=$(TEST_CACHE) $(TOFU) test
-	XDG_CACHE_HOME=$(TEST_CACHE) TOFU=$(TOFU) sh tests/power-plans.sh
+	$(TOFU) test
+	TOFU=$(TOFU) sh tests/power-plans.sh
 
 # On a copy of the tree under .terraform/ (the modules' relative sources kept), so that init never
 # changes a tracked lock file; the copy's own .terraform directories stay between runs.

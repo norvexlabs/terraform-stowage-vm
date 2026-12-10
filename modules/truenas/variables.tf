@@ -180,7 +180,7 @@ variable "disk_dir" {
 }
 
 variable "insecure" {
-  description = "Accept the TrueNAS host's self-signed certificate in the `vm truenas` steps (TRUENAS_INSECURE_SKIP_VERIFY); the truenas provider's own `insecure` is the root's."
+  description = "Accept the TrueNAS host's self-signed certificate in the `vm truenas` steps (TRUENAS_INSECURE_SKIP_VERIFY); the truenas provider's own `insecure` is the root's, and stowage_truenas_vm_stop reads TRUENAS_INSECURE_SKIP_VERIFY from the environment."
   type        = bool
   default     = false
   nullable    = false

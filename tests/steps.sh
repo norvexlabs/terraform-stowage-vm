@@ -1,13 +1,9 @@
 #!/bin/sh
-# The modules' shell steps, run for real, offline: modules/truenas's stop.sh (the destroy's stop)
-# and seed-upload.sh (the seed ISO's build and upload), and modules/vsphere's seed-iso.sh (the
-# seed ISO's build). The OS stop.sh runs on is played by a fake
-# `uname` first in PATH, and another machine's build by an installer that exits 126, as one that
-# cannot execute does. Every case prints ok or FAIL; the
-# script exits 1 on any FAIL. Needs xorriso (seed-upload.sh's) and perl.
+# The modules' shell steps, run for real, offline: modules/truenas's seed-upload.sh (the seed ISO's
+# build and upload) and modules/vsphere's seed-iso.sh (the seed ISO's build). Every case prints ok
+# or FAIL; the script exits 1 on any FAIL. Needs xorriso (seed-upload.sh's) and perl.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
-stop=$here/../modules/truenas/stop.sh
 upload=$here/../modules/truenas/seed-upload.sh
 build=$here/../modules/vsphere/seed-iso.sh
 work=$(mktemp -d "${TMPDIR:-/tmp}/steps.XXXXXX")
@@ -16,111 +12,6 @@ fails=0
 ok() { echo "ok   $1"; }
 fail() { echo "FAIL $1" >&2; fails=$((fails + 1)); }
 check() { if [ "$2" -eq 0 ]; then ok "$1"; else fail "$1"; fi; }
-
-# ---------------------------------------------------------------- stop.sh
-
-# A machine of kernel $1: a fake uname first in PATH (stop.sh reads `uname -s` for the cache).
-machine() {
-	mkdir -p "$work/bin-$1"
-	printf '#!/bin/sh\ncase $1 in -s) echo %s ;; *) exit 1 ;; esac\n' "$1" >"$work/bin-$1/uname"
-	chmod +x "$work/bin-$1/uname"
-	echo "$work/bin-$1:$PATH"
-}
-
-# An installer at $1 that records its call (the step and the VM) in $2 and exits ${3:-0}.
-installer() {
-	mkdir -p "$(dirname "$1")"
-	printf '#!/bin/sh\necho "$*|$VM_ID" >"%s"\nexit %s\n' "$2" "${3:-0}" >"$1"
-	chmod +x "$1"
-}
-
-home=$work/home
-c=$home/.cache/terraform-provider-stowage/installers
-run_stop() { # kernel, VM id, digest; XDG_CACHE_HOME unset
-	(
-		unset XDG_CACHE_HOME
-		PATH=$(machine "$1") HOME=$home VM_ID=$2 CTL=installer:$3/ex-stow "$stop"
-	)
-}
-
-installer "$c/dg1/linux-amd64/ex-stow" "$work/called1"
-run_stop Linux 1 dg1 2>/dev/null && [ "$(cat "$work/called1" 2>/dev/null)" = "vm truenas stop|1" ]
-check "Linux: the installer is found in ~/.cache/…/<digest>/linux-*/ and stops the VM" $?
-
-installer "$home/Library/Caches/terraform-provider-stowage/installers/dg2/darwin-arm64/ex-stow" "$work/called2"
-PATH=$(machine Darwin) HOME=$home XDG_CACHE_HOME=$work/xdg VM_ID=2 CTL=installer:dg2/ex-stow "$stop" 2>/dev/null &&
-	[ "$(cat "$work/called2" 2>/dev/null)" = "vm truenas stop|2" ]
-check "macOS: the installer is found in ~/Library/Caches/…/darwin-*/, XDG_CACHE_HOME aside" $?
-
-installer "$work/xdg/terraform-provider-stowage/installers/dg3/linux-arm64/ex-stow" "$work/called3"
-PATH=$(machine Linux) HOME=$home XDG_CACHE_HOME=$work/xdg VM_ID=3 CTL=installer:dg3/ex-stow "$stop" 2>/dev/null &&
-	[ "$(cat "$work/called3" 2>/dev/null)" = "vm truenas stop|3" ]
-check "Linux: XDG_CACHE_HOME is the cache when it is set" $?
-
-# Another machine's build exits 126 (it cannot execute here): the next is tried.
-installer "$c/dg4/linux-amd64/ex-stow" "$work/called4-foreign" 126
-installer "$c/dg4/linux-arm64/ex-stow" "$work/called4"
-run_stop Linux 4 dg4 2>/dev/null && [ "$(cat "$work/called4" 2>/dev/null)" = "vm truenas stop|4" ]
-check "a build that cannot execute here (126) gives way to the next, which stops the VM" $?
-
-installer "$c/dg5/linux-amd64/ex-stow" "$work/called5" 5
-installer "$c/dg5/linux-arm64/ex-stow" "$work/called5-next"
-run_stop Linux 5 dg5 2>/dev/null
-[ $? -eq 5 ] && [ -e "$work/called5" ] && [ ! -e "$work/called5-next" ]
-check "a build that runs and fails decides the step with its status: no other is tried" $?
-
-installer "$c/dg6/linux-amd64/ex-stow" "$work/called6a" 126
-installer "$c/dg6/linux-arm64/ex-stow" "$work/called6b" 127
-msg=$(run_stop Linux 6 dg6 2>&1)
-[ $? -ne 0 ] && printf '%s' "$msg" | grep -q "tried: linux-amd64/ex-stow linux-arm64/ex-stow" &&
-	printf '%s' "$msg" | grep -q "tofu apply -refresh-only" && printf '%s' "$msg" | grep -q "noexec" &&
-	printf '%s' "$msg" | grep -q "TRUENAS_VM_STOPPED=6"
-check "no build runs here: refused, naming each tried, the refresh, noexec and TRUENAS_VM_STOPPED" $?
-
-installer "$c/dg7/linux-amd64/ex-stow" "$work/called7"
-chmod -x "$c/dg7/linux-amd64/ex-stow"
-msg=$(run_stop Linux 7 dg7 2>&1)
-[ $? -ne 0 ] && [ ! -e "$work/called7" ] && printf '%s' "$msg" | grep -q "permissions" && printf '%s' "$msg" | grep -q "TRUENAS_VM_STOPPED=7"
-check "a build without its execute permission: refused, naming permissions" $?
-
-msg=$(run_stop Linux 8 missing 2>&1)
-[ $? -ne 0 ] && printf '%s' "$msg" | grep -q "is not under" && printf '%s' "$msg" | grep -q "tofu apply -refresh-only" && printf '%s' "$msg" | grep -q "TRUENAS_VM_STOPPED=8"
-check "a missing installer: refused, naming the refresh and TRUENAS_VM_STOPPED for this VM" $?
-
-msg=$(PATH=$(machine Linux) HOME=$home XDG_CACHE_HOME=relative/cache VM_ID=9 CTL=installer:dg1/ex-stow "$stop" 2>&1)
-[ $? -ne 0 ] && printf '%s' "$msg" | grep -q "XDG_CACHE_HOME (relative/cache) is not an absolute path" && ! printf '%s' "$msg" | grep -q "refresh-only"
-check "a relative XDG_CACHE_HOME is refused, naming it rather than the refresh" $?
-
-msg=$( (
-	unset XDG_CACHE_HOME HOME
-	PATH=$(machine Linux) VM_ID=10 CTL=installer:dg1/ex-stow "$stop"
-) 2>&1)
-[ $? -ne 0 ] && printf '%s' "$msg" | grep -q "Neither XDG_CACHE_HOME nor HOME is set" && printf '%s' "$msg" | grep -q "TRUENAS_VM_STOPPED=10"
-check "HOME and XDG_CACHE_HOME unset: refused, naming them, never a shell error" $?
-
-msg=$(PATH=$(machine FreeBSD) HOME=$home VM_ID=11 CTL=installer:dg1/ex-stow "$stop" 2>&1)
-[ $? -ne 0 ] && printf '%s' "$msg" | grep -q "Linux and macOS alone" && printf '%s' "$msg" | grep -q "TRUENAS_VM_STOPPED=11"
-check "another OS is refused, naming TRUENAS_VM_STOPPED" $?
-
-installer "$work/elsewhere/ex-stow" "$work/called12"
-msg=$(HOME=$home VM_ID=12 CTL=$work/elsewhere/ex-stow "$stop" 2>&1)
-[ $? -ne 0 ] && [ ! -e "$work/called12" ] && printf '%s' "$msg" | grep -q "is not installer:<digest>/<short>-stow" && printf '%s' "$msg" | grep -q "TRUENAS_VM_STOPPED=12"
-check "an installer recorded as a path is refused, never run, naming TRUENAS_VM_STOPPED" $?
-
-run_stop Linux 14 missing 2>/dev/null
-[ $? -ne 0 ]
-check "without TRUENAS_VM_STOPPED, a missing installer fails the step" $?
-(
-	unset XDG_CACHE_HOME
-	PATH=$(machine Linux) HOME=$home TRUENAS_VM_STOPPED=15 VM_ID=15 CTL=installer:missing/ex-stow "$stop"
-) 2>/dev/null
-check "TRUENAS_VM_STOPPED naming this VM skips the step" $?
-(
-	unset XDG_CACHE_HOME
-	PATH=$(machine Linux) HOME=$home TRUENAS_VM_STOPPED=99 VM_ID=16 CTL=installer:missing/ex-stow "$stop"
-) 2>/dev/null
-[ $? -ne 0 ]
-check "TRUENAS_VM_STOPPED naming another VM skips nothing" $?
 
 # ---------------------------------------------------------------- seed-upload.sh
 

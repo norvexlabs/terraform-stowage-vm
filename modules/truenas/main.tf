@@ -3,12 +3,12 @@
 # the zvol the disk is written into, a staging dataset for the uploads, the VM, its devices and its
 # power, by truenas/truenas; and the core's install.
 #
-# What truenas/truenas cannot declare — a file put on the host, a disk image written into a zvol,
-# a VM stopped before its devices are deleted — goes through the release's installer's steps,
-# `<short>-stow vm truenas import-image|seed|stop` (the seed's ctl_path), run by local-exec (the
-# seed's through seed-upload.sh, the stop's through stop.sh). They read TRUENAS_ENDPOINT and
-# TRUENAS_API_KEY from the environment, as the provider does: no credential enters a command line
-# or the state.
+# What truenas/truenas cannot declare goes through the stowage provider: a file put on the host and
+# a disk image written into a zvol by the creating release's installer's steps, `<short>-stow vm
+# truenas import-image|seed` (the seed's ctl_path), run by local-exec at the create (the seed's
+# through seed-upload.sh); a VM stopped before its devices are deleted by stowage_truenas_vm_stop.
+# They read TRUENAS_ENDPOINT and TRUENAS_API_KEY from the environment, as truenas/truenas does: no
+# credential enters a command line or the state.
 
 locals {
   # TrueNAS names a VM with letters and digits alone: the VM, its zvol and its staging dataset all
@@ -58,7 +58,7 @@ locals {
       "${var.self_address}.truenas_vm.vm[0]",
       "${var.self_address}.truenas_vm_device.disk[0]",
       "${var.self_address}.truenas_vm_device.seed[0]",
-      "${var.self_address}.terraform_data.stop[0]",
+      "${var.self_address}.stowage_truenas_vm_stop.vm[0]",
     ],
     [for r in local.roles : "${var.self_address}.truenas_vm_device.nic[\"${r}\"]"],
   )
@@ -116,14 +116,6 @@ module "core" {
 locals {
   seed     = var.make ? module.core[0].seed : null
   ctl_path = var.make ? module.core[0].seed.ctl_path : null
-  # The installer as the stop step records it: `installer:<digest>/<short>-stow`, the seed's
-  # installer digest (its 64 hex) and program name, under which the provider caches it
-  # (stowage_vm_seed's ctl_path). Resolved at the destroy on the machine running it (stop.sh), so
-  # every operator's state holds the same value.
-  # The seed's installer is always `<prefix>/<name>-installer@sha256:<64 hex>` here: the provider
-  # refuses any other form, at validation when it is known at plan ("installer is not pinned by
-  # digest"), else at the seed's create, before which local.seed.installer, and this, are unknown.
-  ctl_id = var.make ? "installer:${split("@sha256:", local.seed.installer)[1]}/${local.seed.short_name}-stow" : null
   # The size: given, else the release's recommended; the disk never under the release's own
   # (os_gib plus the app's space, never under image_gib).
   cpus       = var.make ? coalesce(var.cpus, try(local.seed.size.cpus.recommended, null), 2) : 0
@@ -143,8 +135,8 @@ check "size" {
 
 # The VM's first boot: made with it, and by a restore (in remake). Its output equals
 # plantimestamp() in the plan (and apply) that makes it alone: the VM is started then, whatever
-# power says, so the install can run. Made after everything the VM boots from (the stop step, made
-# after the image, the seed, the VM and its devices) and before its power: an apply refused or
+# power says, so the install can run. Made after everything the VM boots from (stowage_truenas_vm_stop,
+# made after the image, the seed, the VM and its devices) and before its power: an apply refused or
 # failed before the VM is made leaves no record, and its retry is a first boot still.
 resource "terraform_data" "first_boot" {
   count = var.make ? 1 : 0
@@ -152,7 +144,7 @@ resource "terraform_data" "first_boot" {
   lifecycle {
     ignore_changes = [input]
   }
-  depends_on = [terraform_data.stop]
+  depends_on = [stowage_truenas_vm_stop.vm]
 }
 
 locals {
@@ -343,31 +335,15 @@ resource "truenas_vm_device" "seed" {
   })
 }
 
-# Destroyed before the devices, which it depends on: TrueNAS refuses to delete a running VM's
-# device, and truenas_vm_power's delete leaves the VM running. Its destroy step (stop.sh) reads only
-# its own resource, so the program and its settings are here. The installer is in the provider's
-# cache (its last eight); a destroy refreshes the seed first, which fetches it again.
-resource "terraform_data" "stop" {
-  count = var.make ? 1 : 0
-  input = {
-    vm_id = tostring(truenas_vm.vm[0].id)
-    ctl   = local.ctl_id
-    env   = local.step_env
-    # The script itself, never its path: a destroy runs what the state holds, and a path may be
-    # gone by then (the module's source moved, `tofu init` run again).
-    script = file("${path.module}/stop.sh")
-  }
+# Stops the VM when destroyed, before the devices, which it depends on: TrueNAS refuses to delete a
+# running VM's device, and truenas_vm_power's delete leaves the VM running. The stowage provider
+# does it through TrueNAS's API, reading the TRUENAS_* variables as truenas/truenas does
+# (TRUENAS_INSECURE_SKIP_VERIFY from the environment, not from insecure): no installer, whatever
+# release made the VM.
+resource "stowage_truenas_vm_stop" "vm" {
+  count      = var.make ? 1 : 0
+  vm_id      = truenas_vm.vm[0].id
   depends_on = [truenas_vm_device.disk, truenas_vm_device.nic, truenas_vm_device.seed]
-
-  provisioner "local-exec" {
-    when        = destroy
-    interpreter = ["/bin/sh", "-c"]
-    command     = self.input.script
-    environment = merge(self.input.env, {
-      CTL   = self.input.ctl
-      VM_ID = self.input.vm_id
-    })
-  }
 }
 
 # The VM's power: on, or off with its disk kept; on at its first boot (a create, a restore)
@@ -385,5 +361,5 @@ resource "truenas_vm_power" "vm" {
     nics  = jsonencode([for r in local.roles : truenas_vm_device.nic[r].attributes])
     seed  = truenas_vm_device.seed[0].attributes
   }
-  depends_on = [terraform_data.stop]
+  depends_on = [stowage_truenas_vm_stop.vm]
 }

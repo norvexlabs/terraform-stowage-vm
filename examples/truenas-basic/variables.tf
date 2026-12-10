@@ -31,7 +31,7 @@ variable "dns" {
 }
 
 variable "insecure" {
-  description = "The host's certificate is self-signed."
+  description = "The host's certificate is self-signed (export TRUENAS_INSECURE_SKIP_VERIFY=1 too, for the stop before a destroy)."
   type        = bool
   default     = false
 }
