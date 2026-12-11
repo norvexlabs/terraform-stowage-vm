@@ -63,7 +63,7 @@ jobs:
           persist-credentials: false
       - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
         with:
-          cosign-release: v3.0.2
+          cosign-release: v3.1.6
       - name: stowage, checked against its release's signature
         run: |
           set -eu
@@ -94,6 +94,25 @@ jobs:
         env:
           REF: ${{ steps.push.outputs.ref }}
         run: cosign sign --yes "$REF"
+      # `cosign sign` signs a reference with a P-256 key alone: the reference is also written to
+      # package.ref and signed as a blob on P-384 (SHA-384), the bundle given beside it.
+      - name: sign the reference on P-384
+        env:
+          REF: ${{ steps.push.outputs.ref }}
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/assets"
+          mkdir -p "$d"
+          printf '%s\n' "$REF" >"$d/package.ref"
+          cosign sign-blob --yes --signing-algorithm=ecdsa-sha2-384-nistp384 --bundle "$d/package.ref.sigstore.json" "$d/package.ref"
+          cosign verify-blob "$d/package.ref" --bundle "$d/package.ref.sigstore.json" \
+            --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@$GITHUB_REF" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          [ "$(jq -r .messageSignature.messageDigest.algorithm "$d/package.ref.sigstore.json")" = SHA2_384 ] ||
+            { echo "the signature's digest is not SHA-384"; exit 1; }
+          jq -r '.verificationMaterial | (.certificate // .x509CertificateChain.certificates[0]).rawBytes' "$d/package.ref.sigstore.json" | base64 -d |
+            openssl x509 -inform DER -noout -text | grep -q 'NIST CURVE: P-384' ||
+            { echo "the signing certificate's key is not P-384"; exit 1; }
       - name: publish the release
         env:
           REF: ${{ steps.push.outputs.ref }}
@@ -112,8 +131,18 @@ jobs:
             echo "  --certificate-identity https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/tags/$TAG \\"
             echo "  --certificate-oidc-issuer https://token.actions.githubusercontent.com"
             echo '```'
+            echo
+            echo "Signed on P-384 too: \`package.ref\` holds the reference, \`package.ref.sigstore.json\` its signature:"
+            echo
+            echo '```sh'
+            echo "cosign verify-blob package.ref --bundle package.ref.sigstore.json \\"
+            echo "  --certificate-identity https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/tags/$TAG \\"
+            echo "  --certificate-oidc-issuer https://token.actions.githubusercontent.com"
+            echo "cat package.ref"
+            echo '```'
           } >"$RUNNER_TEMP/notes.md"
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "terraform-stowage-vm $v" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "terraform-stowage-vm $v" --notes-file "$RUNNER_TEMP/notes.md" --verify-tag \
+            "$RUNNER_TEMP/assets/package.ref" "$RUNNER_TEMP/assets/package.ref.sigstore.json"
       # A package a private repository's workflow creates is private: the reference the notes name
       # is readable once the package is made public in its settings (once, by a maintainer).
       - name: the package is public

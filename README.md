@@ -643,7 +643,8 @@ A release is a pushed `v<x.y.z>` tag on `main` naming CHANGELOG.md's top entry, 
 to `ghcr.io/norvexlabs/terraform-stowage-vm:<x.y.z>` with Stowage 0.58.1's `stowage opentofu push`
 (the binary checked against its release's signature), signs the reference keyless with the
 workflow's identity and publishes the GitHub release naming it (the signature's record in
-Sigstore's public log names this repository, the workflow, the tag and its commit). A package the
+Sigstore's public log names this repository, the workflow, the tag and its commit), and signs
+that reference again on P-384 as a blob (`package.ref`, below). A package the
 workflow creates is private until a maintainer makes it public in its settings, once; the run warns
 while it is not. Check a package before pinning it (cosign v3 or later):
 
@@ -653,9 +654,18 @@ cosign verify ghcr.io/norvexlabs/terraform-stowage-vm@sha256:… \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-The signature's key is ECDSA P-256 (SHA-256): `cosign sign` signs an OCI reference with an
-ephemeral P-256 key and offers no other, while Stowage's and stowage-deploy's release checksums are
-signed with P-384 (`cosign sign-blob`). `cosign verify` checks either alike.
+That signature's key is ECDSA P-256 (SHA-256): `cosign sign` signs an OCI reference with an
+ephemeral P-256 key and offers no other. The release therefore also carries `package.ref`, the
+reference by digest on one line, and `package.ref.sigstore.json`, its keyless signature on P-384
+(SHA-384, `cosign sign-blob`), as Stowage's and stowage-deploy's release checksums are signed.
+Check it, then pin the digest it holds:
+
+```sh
+cosign verify-blob package.ref --bundle package.ref.sigstore.json \
+  --certificate-identity https://github.com/norvexlabs/terraform-stowage-vm/.github/workflows/release.yml@refs/tags/v<x.y.z> \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+cat package.ref
+```
 
 Inside the package, the README's links to `examples/` and `tests/` resolve only in the
 repository.

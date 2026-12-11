@@ -3,6 +3,14 @@
 The modules' releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [SemVer](https://semver.org/).
 
+## [0.5.0]
+
+### Added
+
+- A release also carries `package.ref`, the package's reference by digest, and
+  `package.ref.sigstore.json`, its keyless signature on P-384 (SHA-384) beside the P-256 one
+  `cosign sign` makes: `cosign verify-blob` checks it (README, Releasing).
+
 ## [0.4.0] - 2026-12-10
 
 ### Changed
