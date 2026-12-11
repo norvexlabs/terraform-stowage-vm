@@ -3,8 +3,10 @@
 Shared OpenTofu modules that make one Stowage release run as one VM (a **box**) and output it
 in the shape stowage-deploy's root contract (v1) needs. Every product root composes its boxes
 from these modules instead of keeping its own copy. Built on the `norvexlabs/stowage` provider
-0.17.0 (`modules/vsphere`'s power needs its `stowage_vm_power` through vCenter's API,
-`modules/truenas`'s stop its `stowage_truenas_vm_stop`).
+0.18.0 (`modules/vsphere`'s power needs its `stowage_vm_power` through vCenter's API,
+`modules/truenas`'s stop its `stowage_truenas_vm_stop`). A box's release is built by **Stowage
+0.64.0 or later**: provider 0.18.0's `stowage_vm_seed` reads the seed's typed host keys (machine
+format 2) and pins the VM by its P-384 host key.
 
 ## The stack, end to end
 
@@ -79,7 +81,7 @@ repeated with `for_each`. A root that gives two boxes different registries passe
 provider (`providers = { stowage = stowage.icar }`).
 
 The provider is in no registry yet. Install its signed release into OpenTofu's local mirror
-(`~/.terraform.d/plugins/registry.opentofu.org/norvexlabs/stowage/0.17.0/<os>_<arch>/`).
+(`~/.terraform.d/plugins/registry.opentofu.org/norvexlabs/stowage/0.18.0/<os>_<arch>/`).
 
 ## The `self_address` convention
 
@@ -187,15 +189,15 @@ box's `secrets_export`. Then:
   reaches the new VM by the new seed's one-time key;
 - `restore_object` loads the backup.
 
-When the release's readiness hangs on data the backup brings, make the box again from a release
-built with Stowage 0.59.2 or later: its install waits for no readiness until the restore has run
-(an older one's install never becomes ready). A restore a create left pending (it failed, or was
+The new seed's release is built by Stowage 0.64.0 or later, as every seed is (provider 0.18.0
+refuses an older one at the seed): a box on an older release is upgraded before it is made again.
+Its install waits for no readiness until the restore has run, so a release whose readiness hangs on
+data the backup brings becomes ready once it is loaded. A restore a create left pending (it failed, or was
 cut) is retried by the next apply before an upgrade, rollback or NIC attach of that apply
 (provider 0.15.1).
 
 A kit or `given` beside the export is refused (contract rule 8). A `byo` box (`tls = "byo"`) is
-made again the same way: its export brings the certificate, key and CA, when it was taken from a
-release built with Stowage 0.59.0 or later and the new seed's release is one too. `kit_wo_version` counts at a
+made again the same way: its export brings the certificate, key and CA. `kit_wo_version` counts at a
 create alone (`ignore_changes`), so the ordinary apply that ends a restore (`restore_pending =
 false`) shows no install change for it.
 
@@ -423,7 +425,7 @@ The core's release and install inputs as in `modules/scaleway` (from `installer`
 ## `modules/vsphere`
 
 One box on VMware vSphere, made with `vmware/vsphere` 2.18.0 through vCenter (an OVA deployment
-needs it; a lone ESXi host is not enough), and its power with `norvexlabs/stowage` 0.17.0's
+needs it; a lone ESXi host is not enough), and its power with `norvexlabs/stowage` 0.18.0's
 `stowage_vm_power`. **Tested offline only**: `tofu test` under mocked providers. It is not proven
 on a live vCenter yet: not made, powered off and on, remade by `-replace` or destroyed for real.
 
@@ -608,6 +610,12 @@ likewise. Its own:
 - **`private_key_file`** is the path as given: the provider passes it to `ssh -i`, and OpenSSH
   expands a leading `~` in it (the provider's own key check reads `~/` as the home directory too).
   The provider records and diffs the value as given.
+- **The VM's host key** is pinned on P-384 (provider 0.18.0): a new box by its seed, an existing
+  box's older pin moved at its next apply with a change. A `version` rolled back to a release whose
+  OS was built before Stowage 0.56.0 serves no P-384 key: the apply waits out its timeout, and the
+  provider's CHANGELOG gives the recovery (`known_hosts_line` set to the VM's ed25519 line, then
+  `tofu state rm` and `tofu import`). **Not proven live yet**: a first install pinned on P-384 and
+  an existing box's pin moved are applied under mocks alone.
 
 ## Not here
 
@@ -695,7 +703,7 @@ from its configuration, as a mocked apply cannot be refused after its plan.
 
 The examples' `.terraform.lock.hcl` files hold the cloud providers' checksums (linux and darwin,
 amd64 and arm64). The stowage provider's are written there from its release (its zips, checked
-with `gpgv` against the release key), never from a local build: 0.17.0's. A stowage release the
+with `gpgv` against the release key), never from a local build: 0.18.0's. A stowage release the
 modules need before it is released has no block until its release writes it (`make check` runs
 meanwhile with `TOFU_CLI_CONFIG` naming a filesystem mirror holding a build of it). `make validate` runs on a
 copy of the tree under `.terraform/validate/` (`rsync`), so `init` never changes a tracked lock
@@ -703,7 +711,7 @@ file.
 
 CI (`.github/workflows/ci.yml`, on every push and pull request) runs `make check` with OpenTofu
 1.13.11 and the stowage provider's signed release named by its `PROVIDER_VERSION` in OpenTofu's
-local mirror, its `SHA256SUMS` checked with `gpgv` against the release key alone: 0.17.0. It
+local mirror, its `SHA256SUMS` checked with `gpgv` against the release key alone: 0.18.0. It
 runs nothing live.
 
 The tests cover:

@@ -5,6 +5,16 @@ follow [SemVer](https://semver.org/).
 
 ## [0.5.0]
 
+### Changed
+
+- The modules need provider 0.18.0 (`~> 0.18.0`) and a box's release built by Stowage 0.64.0 or
+  later: the provider pins the VM by its P-384 host key, from the seed's typed host keys. A root
+  pinning the provider exactly moves its pin and lock to 0.18.0 with the module; an existing box's
+  pin moves to P-384 on its next apply with a change (provider 0.18.0's CHANGELOG). A box on an
+  older release is upgraded before it is made again (a restore's new seed is refused otherwise); a
+  `version` rolled back to a release whose OS predates Stowage 0.56.0 serves no P-384 key, and the
+  provider's CHANGELOG gives the recovery.
+
 ### Added
 
 - A release also carries `package.ref`, the package's reference by digest, and

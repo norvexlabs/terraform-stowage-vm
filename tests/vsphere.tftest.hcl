@@ -39,7 +39,7 @@ mock_provider "stowage" {
       name             = "example"
       short_name       = "ex"
       version          = "2026.12.1"
-      known_hosts_line = "vm-seed-host-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIICzc36zJxWVdRkJrpBjULCBDeG4RTNgtmKaq46v67n+"
+      known_hosts_line = "vm-seed-host-key ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBGADktgUh1K5bZMqZ+iSEcKG/IyZ05d6D04750dfcz4WQAQRiU2jZpb13QoMPel5b+XhNYyRbWRmRh1FHlk227nEdTmddC1FgKUAzNvRs0vzktRQYYssLGA7yBdb8TdHFA=="
       capabilities     = ["ssh-allow", "vsphere-power"]
       ctl_path         = "tests/fixtures/fake-stow"
       user_data        = "#cloud-config\n"
@@ -227,7 +227,7 @@ run "cpus_under_the_releases_least_are_refused" {
     values = {
       short_name       = "ex"
       version          = "2026.12.1"
-      known_hosts_line = "vm-seed-host-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIICzc36zJxWVdRkJrpBjULCBDeG4RTNgtmKaq46v67n+"
+      known_hosts_line = "vm-seed-host-key ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBGADktgUh1K5bZMqZ+iSEcKG/IyZ05d6D04750dfcz4WQAQRiU2jZpb13QoMPel5b+XhNYyRbWRmRh1FHlk227nEdTmddC1FgKUAzNvRs0vzktRQYYssLGA7yBdb8TdHFA=="
       capabilities     = ["ssh-allow", "vsphere-power"]
       ctl_path         = "tests/fixtures/fake-stow"
       user_data        = "#cloud-config\n"
@@ -253,7 +253,7 @@ run "cpus_at_the_releases_least_are_planned_with_a_warning" {
     values = {
       short_name       = "ex"
       version          = "2026.12.1"
-      known_hosts_line = "vm-seed-host-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIICzc36zJxWVdRkJrpBjULCBDeG4RTNgtmKaq46v67n+"
+      known_hosts_line = "vm-seed-host-key ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBGADktgUh1K5bZMqZ+iSEcKG/IyZ05d6D04750dfcz4WQAQRiU2jZpb13QoMPel5b+XhNYyRbWRmRh1FHlk227nEdTmddC1FgKUAzNvRs0vzktRQYYssLGA7yBdb8TdHFA=="
       capabilities     = ["ssh-allow", "vsphere-power"]
       ctl_path         = "tests/fixtures/fake-stow"
       user_data        = "#cloud-config\n"
@@ -284,7 +284,7 @@ run "a_disk_under_os_and_app_min_is_refused" {
     values = {
       short_name       = "ex"
       version          = "2026.12.1"
-      known_hosts_line = "vm-seed-host-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIICzc36zJxWVdRkJrpBjULCBDeG4RTNgtmKaq46v67n+"
+      known_hosts_line = "vm-seed-host-key ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBGADktgUh1K5bZMqZ+iSEcKG/IyZ05d6D04750dfcz4WQAQRiU2jZpb13QoMPel5b+XhNYyRbWRmRh1FHlk227nEdTmddC1FgKUAzNvRs0vzktRQYYssLGA7yBdb8TdHFA=="
       capabilities     = ["ssh-allow", "vsphere-power"]
       ctl_path         = "tests/fixtures/fake-stow"
       user_data        = "#cloud-config\n"
@@ -310,7 +310,7 @@ run "a_disk_at_os_and_app_min_is_planned" {
     values = {
       short_name       = "ex"
       version          = "2026.12.1"
-      known_hosts_line = "vm-seed-host-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIICzc36zJxWVdRkJrpBjULCBDeG4RTNgtmKaq46v67n+"
+      known_hosts_line = "vm-seed-host-key ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBGADktgUh1K5bZMqZ+iSEcKG/IyZ05d6D04750dfcz4WQAQRiU2jZpb13QoMPel5b+XhNYyRbWRmRh1FHlk227nEdTmddC1FgKUAzNvRs0vzktRQYYssLGA7yBdb8TdHFA=="
       capabilities     = ["ssh-allow", "vsphere-power"]
       ctl_path         = "tests/fixtures/fake-stow"
       user_data        = "#cloud-config\n"
@@ -347,7 +347,7 @@ run "a_seed_disk_other_than_an_ova_is_refused" {
     values = {
       short_name       = "ex"
       version          = "2026.12.1"
-      known_hosts_line = "vm-seed-host-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIICzc36zJxWVdRkJrpBjULCBDeG4RTNgtmKaq46v67n+"
+      known_hosts_line = "vm-seed-host-key ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBGADktgUh1K5bZMqZ+iSEcKG/IyZ05d6D04750dfcz4WQAQRiU2jZpb13QoMPel5b+XhNYyRbWRmRh1FHlk227nEdTmddC1FgKUAzNvRs0vzktRQYYssLGA7yBdb8TdHFA=="
       capabilities     = ["ssh-allow", "vsphere-power"]
       ctl_path         = "tests/fixtures/fake-stow"
       user_data        = "#cloud-config\n"
@@ -385,7 +385,7 @@ run "a_seed_without_an_installer_for_this_machine_is_planned" {
     values = {
       short_name       = "ex"
       version          = "2026.12.1"
-      known_hosts_line = "vm-seed-host-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIICzc36zJxWVdRkJrpBjULCBDeG4RTNgtmKaq46v67n+"
+      known_hosts_line = "vm-seed-host-key ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBGADktgUh1K5bZMqZ+iSEcKG/IyZ05d6D04750dfcz4WQAQRiU2jZpb13QoMPel5b+XhNYyRbWRmRh1FHlk227nEdTmddC1FgKUAzNvRs0vzktRQYYssLGA7yBdb8TdHFA=="
       capabilities     = ["ssh-allow", "vsphere-power"]
       ctl_path         = null
       user_data        = "#cloud-config\n"
@@ -424,7 +424,7 @@ run "a_seed_without_vsphere_power_is_planned" {
     values = {
       short_name       = "ex"
       version          = "2026.12.1"
-      known_hosts_line = "vm-seed-host-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIICzc36zJxWVdRkJrpBjULCBDeG4RTNgtmKaq46v67n+"
+      known_hosts_line = "vm-seed-host-key ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBGADktgUh1K5bZMqZ+iSEcKG/IyZ05d6D04750dfcz4WQAQRiU2jZpb13QoMPel5b+XhNYyRbWRmRh1FHlk227nEdTmddC1FgKUAzNvRs0vzktRQYYssLGA7yBdb8TdHFA=="
       capabilities     = ["ssh-allow"]
       ctl_path         = "tests/fixtures/fake-stow"
       user_data        = "#cloud-config\n"
