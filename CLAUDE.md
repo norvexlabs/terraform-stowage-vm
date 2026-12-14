@@ -50,6 +50,9 @@ with `--no-verify` or another `core.hooksPath`.
   operator's plan shows no change. The one exception is an argument a provider needs absolute
   and reads at the create alone: modules/vsphere's `vsphere_file.seed.source_file` and
   `ovf_deploy.local_ovf_path`. Each is in `ignore_changes`, so it never diffs on another machine.
+- **A Stowage floor is a capability the provider checks** (Stowage's rule: readers test named
+  features): the module needs of a release only what the provider refuses at plan when missing;
+  README names the Stowage release that brings it as a hint, never as the check.
 - **A release is run by the installer it carries** (Stowage's rule): the seed's `ctl_path` serves
   the create alone (`vm truenas import-image|seed`). Nothing that outlives the create — the power,
   a destroy-time step — runs an installer: a hypervisor operation is the hypervisor's own provider's,
