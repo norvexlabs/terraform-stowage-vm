@@ -3,6 +3,14 @@
 The modules' releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [SemVer](https://semver.org/).
 
+## [0.6.0]
+
+### Changed
+
+- The modules need provider 0.19.0 (`~> 0.19.0`), whose release binaries are audited before they
+  are published; nothing else changes. A root pinning the provider exactly moves its pin and
+  lock to 0.19.0 with the module.
+
 ## [0.5.0] - 2026-12-11
 
 ### Changed
