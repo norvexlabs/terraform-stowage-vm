@@ -51,6 +51,28 @@ run "static_network_goes_to_the_seed" {
   }
 }
 
+run "stack_ipv6_goes_to_the_seed" {
+  command = plan
+  variables {
+    stack_ipv6 = true
+  }
+  assert {
+    condition     = stowage_vm_seed.vm.stack_ipv6 == true && stowage_vm_seed.vm.ipv6 == false
+    error_message = "stack_ipv6: the seed's, apart from ipv6"
+  }
+}
+
+run "stack_ipv6_null_follows_ipv6" {
+  command = plan
+  variables {
+    ipv6 = true
+  }
+  assert {
+    condition     = stowage_vm_seed.vm.stack_ipv6 == null && stowage_vm_seed.vm.ipv6 == true
+    error_message = "stack_ipv6 left out: null, the seed following ipv6"
+  }
+}
+
 run "no_network_is_dhcp" {
   command = plan
   assert {
@@ -124,6 +146,23 @@ run "box_has_the_contracts_shape" {
 
 # One install, whatever its first install takes (a kit, given material or neither): box.remake
 # names it.
+# A seed is read once: IPv6 settings other than the box's are refused, not silently dropped.
+run "a_changed_stack_ipv6_is_refused_on_a_made_box" {
+  command = plan
+  variables {
+    stack_ipv6 = true
+  }
+  expect_failures = [stowage_vm_install.vm]
+}
+
+run "a_changed_ipv6_is_refused_on_a_made_box" {
+  command = plan
+  variables {
+    ipv6 = true
+  }
+  expect_failures = [stowage_vm_install.vm]
+}
+
 run "given_material_goes_to_the_one_install" {
   command = plan
   variables {

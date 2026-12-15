@@ -93,6 +93,21 @@ variables {
 
 # ---------------------------------------------------------------- plans on an empty state
 
+run "an_overlay_box_has_the_stacks_ipv6_alone" {
+  command = plan
+  module {
+    source = "./modules/scaleway"
+  }
+  variables {
+    ipv6       = false
+    stack_ipv6 = true
+  }
+  assert {
+    condition     = length(scaleway_instance_ip.v6) == 0
+    error_message = "ipv6 false, stack_ipv6 true: no IPv6 prefix reserved (the core's test proves the seed takes stack_ipv6)"
+  }
+}
+
 run "a_given_image_registers_nothing" {
   command = plan
   module {

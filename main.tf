@@ -29,6 +29,7 @@ resource "stowage_vm_seed" "vm" {
   dns            = try(var.network.dns, null)
   interfaces     = var.interfaces
   ipv6           = var.ipv6
+  stack_ipv6     = var.stack_ipv6
   ssh_allow      = var.ssh_sources
   add_hosts      = var.add_hosts
   tls            = var.tls
@@ -134,6 +135,12 @@ resource "stowage_vm_install" "vm" {
     precondition {
       condition     = local.ssh_key_holds
       error_message = local.ssh_key_hold_message
+    }
+    # A seed is read once, when the box is made (ignore_changes above): IPv6 settings other than
+    # its own would change nothing on the box.
+    precondition {
+      condition     = stowage_vm_seed.vm.ipv6 == var.ipv6 && stowage_vm_seed.vm.stack_ipv6 == var.stack_ipv6
+      error_message = "ipv6 and stack_ipv6: this box was made with ipv6 = ${stowage_vm_seed.vm.ipv6}, stack_ipv6 = ${stowage_vm_seed.vm.stack_ipv6 == null ? "null" : tostring(stowage_vm_seed.vm.stack_ipv6)}, and its seed is read only when it is made: give those back, or make the box again with the new values by a restore (apply -replace each box.remake address with restore_pending = true and the box's secrets_export)."
     }
   }
 }

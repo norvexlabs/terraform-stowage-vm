@@ -2,19 +2,19 @@
 # Manual edits may be lost in future updates.
 
 provider "registry.opentofu.org/norvexlabs/stowage" {
-  version     = "0.19.0"
-  constraints = "0.19.0, ~> 0.19.0"
+  version     = "0.20.0"
+  constraints = "0.20.0, ~> 0.20.0"
   hashes = [
-    "h1:5p5uarjfgalXeQi6DmWQmRH5tuCT/mDrOF9dGJLUp3g=",
-    "h1:KmzgqY4boMXjfKsk5V20HXfKQ00+WFBTe+teaYZ9qYA=",
-    "h1:Vf+XrM9XCtaMckTjkp2FDhMDVViu5PP4Ps93Q9ZpYOE=",
-    "h1:tucPrFHTtHXvfwMc86y6hQmb48FlUzRj0EP++Cyiryc=",
+    "h1:3VsOPvM1/LYRdSoiMvUW3zl1GsqQx2/rxSf4XmnGWyU=",
+    "h1:IUaVX58TNzcDXeld+iu/XRrfgk4P0+EJR7Q0/xQp3Ks=",
+    "h1:OG4nmqKqfYupqjzlIIvyfuetvCsjxiHEUrMWKjo+eME=",
+    "h1:yEqXnfuLUtJnXtdVNzSjj4WYS36+ywBtYm4ReAS7HGg=",
   ]
 }
 
 provider "registry.opentofu.org/scaleway/scaleway" {
   version     = "2.93.0"
-  constraints = "2.93.0"
+  constraints = "2.93.0, ~> 2.93"
   hashes = [
     "h1:++RusqBd7MFDoa1x+Pu5G6FSREgqIv6D1eP1h6n3AEo=",
     "h1:1gm+KIUc06gm18QwW0q/PGIjBidCyeQYCK4+qqYqDdk=",

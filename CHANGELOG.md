@@ -3,6 +3,24 @@
 The modules' releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [SemVer](https://semver.org/).
 
+## [0.7.0]
+
+### Added
+
+- `stack_ipv6` on the root and on `modules/truenas`, `modules/vsphere` and `modules/scaleway`:
+  IPv6 on the stack's network apart from the VM's link (the seed's `stack_ipv6`; null follows
+  `ipv6`, as before). On Scaleway, `ipv6 = false, stack_ipv6 = true` is a box reached over an
+  overlay (a mesh VPN): no IPv6 prefix reserved, and the front serves the overlay's clients by
+  their own IPv6 address. It needs a release built by Stowage 0.67.0 or later.
+
+### Changed
+
+- A changed `ipv6` or `stack_ipv6` on a box already made is refused at plan, naming the box's
+  values and that a restore makes the box again with new ones: the seed is read only when the box
+  is made, so the change was silently dropped before.
+- The modules need provider 0.20.0 (`~> 0.20.0`): bump a root's constraint and lock to 0.20.0
+  with the module.
+
 ## [0.6.0] - 2026-12-15
 
 ### Changed

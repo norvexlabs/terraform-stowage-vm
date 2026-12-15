@@ -3,9 +3,9 @@
 Shared OpenTofu modules that make one Stowage release run as one VM (a **box**) and output it
 in the shape stowage-deploy's root contract (v1) needs. Every product root composes its boxes
 from these modules instead of keeping its own copy. Built on the `norvexlabs/stowage` provider
-0.19.0 (`modules/vsphere`'s power needs its `stowage_vm_power` through vCenter's API,
+0.20.0 (`modules/vsphere`'s power needs its `stowage_vm_power` through vCenter's API,
 `modules/truenas`'s stop its `stowage_truenas_vm_stop`). A box's release is built by **Stowage
-0.64.0 or later**: provider 0.19.0's `stowage_vm_seed` reads the seed's typed host keys (machine
+0.64.0 or later**: provider 0.20.0's `stowage_vm_seed` reads the seed's typed host keys (machine
 format 2) and pins the VM by its P-384 host key.
 
 ## The stack, end to end
@@ -81,7 +81,7 @@ repeated with `for_each`. A root that gives two boxes different registries passe
 provider (`providers = { stowage = stowage.icar }`).
 
 The provider is in no registry yet. Install its signed release into OpenTofu's local mirror
-(`~/.terraform.d/plugins/registry.opentofu.org/norvexlabs/stowage/0.19.0/<os>_<arch>/`).
+(`~/.terraform.d/plugins/registry.opentofu.org/norvexlabs/stowage/0.20.0/<os>_<arch>/`).
 
 ## The `self_address` convention
 
@@ -189,7 +189,7 @@ box's `secrets_export`. Then:
   reaches the new VM by the new seed's one-time key;
 - `restore_object` loads the backup.
 
-The new seed's release is built by Stowage 0.64.0 or later, as every seed is (provider 0.19.0
+The new seed's release is built by Stowage 0.64.0 or later, as every seed is (provider 0.20.0
 refuses an older one at the seed): a box on an older release is upgraded before it is made again.
 Its install waits for no readiness until the restore has run, so a release whose readiness hangs on
 data the backup brings becomes ready once it is loaded. A restore a create left pending (it failed, or was
@@ -240,6 +240,7 @@ The root contract's names where it has one. Ephemeral inputs are never in state 
 | `zone` | string | required | every resource's zone, e.g. `fr-par-1` |
 | `instance_type` | string | required | checked against the release's least and recommended size |
 | `ipv6` | bool | true | reserve a routed IPv6 prefix; IPv6 on in the seed |
+| `stack_ipv6` | bool | null | IPv6 on the stack's network apart from the server's link (null: follows `ipv6`); `ipv6 = false, stack_ipv6 = true` is a box reached over an overlay (a mesh VPN): no prefix reserved, the front serving overlay clients by their own IPv6 address; Stowage 0.67.0 or later; read when the box is made, a change later refused (as `ipv6`'s) |
 | `image_id` | string | `""` | an image of the release's disk in the zone |
 | `bucket` | string | `""` | with `image_id` empty: register the disk through this bucket (zone's region); empty: the published image |
 | `disk_dir` | string | `~/.cache/terraform-stowage-vm/disks` | where the disk is written before its upload |
@@ -278,7 +279,7 @@ The core (root module) takes the same release and install inputs. In addition it
 `platform`, `address`, `server_id`, `server_address`, `remake_extra` and `power` (`"on"`/`"off"`,
 default `"on"`: the power the server is given, its first boot included, which the install
 records) from the cloud module,
-`disk_dir` (null: no disk), `ipv6` (default false), `network` (`{address, gateway, dns}`: static
+`disk_dir` (null: no disk), `ipv6` (default false), `stack_ipv6` (default null: follows `ipv6`), `network` (`{address, gateway, dns}`: static
 addressing; null: DHCP), `interfaces` (role → the seed's NIC spec; null: none) and `timezone`
 (null: UTC). Its outputs: `box`, `user_data`, `install_id`, `install_power` (the install's
 `power`) and `seed`. Its `seed` output gives a cloud module what it makes the server from: `id`, `name` (the project's), `installer`,
@@ -409,6 +410,7 @@ The core's release and install inputs as in `modules/scaleway` (from `installer`
 | `insecure` | bool | false | the host's certificate is self-signed (the create's steps; the stop before a destroy reads `TRUENAS_INSECURE_SKIP_VERIFY=1` from the environment instead: export it too) |
 | `force_destroy` | bool | true | a destroy deletes the zvol and staging dataset with their snapshots |
 | `ipv6` | bool | false | IPv6 on in the seed (SLAAC) |
+| `stack_ipv6` | bool | null | IPv6 on the stack's network apart from the VM's link (null: follows `ipv6`); `true` with `ipv6 = false` serves overlay clients by their own IPv6 address; Stowage 0.67.0 or later; read when the box is made, a change later refused (as `ipv6`'s) |
 | `timezone` | string | null | the VM's IANA time zone; null: UTC |
 
 ### Outputs (`modules/truenas`)
@@ -425,7 +427,7 @@ The core's release and install inputs as in `modules/scaleway` (from `installer`
 ## `modules/vsphere`
 
 One box on VMware vSphere, made with `vmware/vsphere` 2.18.0 through vCenter (an OVA deployment
-needs it; a lone ESXi host is not enough), and its power with `norvexlabs/stowage` 0.19.0's
+needs it; a lone ESXi host is not enough), and its power with `norvexlabs/stowage` 0.20.0's
 `stowage_vm_power`. **Tested offline only**: `tofu test` under mocked providers. It is not proven
 on a live vCenter yet: not made, powered off and on, remade by `-replace` or destroyed for real.
 
@@ -578,6 +580,7 @@ likewise. Its own:
 | `force_off` | bool | true | power off forces the VM off when its shutdown runs out of time, Tools do not run or it is suspended; false: that apply fails instead |
 | `power_timeout` | string | null | how long a power run may take (`timeouts.create`, `.update`), a Go duration at least a minute past `shutdown_timeout`; null: the provider's, 10m |
 | `ipv6` | bool | false | IPv6 on in the seed (SLAAC) |
+| `stack_ipv6` | bool | null | IPv6 on the stack's network apart from the VM's link (null: follows `ipv6`); `true` with `ipv6 = false` serves overlay clients by their own IPv6 address; Stowage 0.67.0 or later; read when the box is made, a change later refused (as `ipv6`'s) |
 | `timezone` | string | null | the VM's IANA time zone; null: UTC |
 
 ### Outputs (`modules/vsphere`)
@@ -703,7 +706,7 @@ from its configuration, as a mocked apply cannot be refused after its plan.
 
 The examples' `.terraform.lock.hcl` files hold the cloud providers' checksums (linux and darwin,
 amd64 and arm64). The stowage provider's are written there from its release (its zips, checked
-with `gpgv` against the release key), never from a local build: 0.19.0's. A stowage release the
+with `gpgv` against the release key), never from a local build: 0.20.0's. A stowage release the
 modules need before it is released has no block until its release writes it (`make check` runs
 meanwhile with `TOFU_CLI_CONFIG` naming a filesystem mirror holding a build of it). `make validate` runs on a
 copy of the tree under `.terraform/validate/` (`rsync`), so `init` never changes a tracked lock
@@ -711,7 +714,7 @@ file.
 
 CI (`.github/workflows/ci.yml`, on every push and pull request) runs `make check` with OpenTofu
 1.13.11 and the stowage provider's signed release named by its `PROVIDER_VERSION` in OpenTofu's
-local mirror, its `SHA256SUMS` checked with `gpgv` against the release key alone: 0.19.0. It
+local mirror, its `SHA256SUMS` checked with `gpgv` against the release key alone: 0.20.0. It
 runs nothing live.
 
 The tests cover:

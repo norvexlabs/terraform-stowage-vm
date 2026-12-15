@@ -88,6 +88,7 @@ module "core" {
   ssh_key_file                 = var.ssh_key_file
   ssh_sources                  = var.ssh_sources
   ipv6                         = var.ipv6
+  stack_ipv6                   = var.stack_ipv6
   add_hosts                    = var.add_hosts
   tls                          = var.tls
   domains                      = var.domains

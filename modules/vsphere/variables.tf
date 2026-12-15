@@ -238,6 +238,12 @@ variable "ipv6" {
   nullable    = false
 }
 
+variable "stack_ipv6" {
+  description = "IPv6 on the stack's network apart from the VM link's (the seed's `stack_ipv6`): true with `ipv6 = false` gives the stack IPv6 alone, so the front serves a client reaching the VM over an overlay interface (a mesh VPN) by its own IPv6 address while the primary network stays IPv4; false with `ipv6` gives the link's alone. null follows `ipv6`. Needs a release built by Stowage 0.67.0 or later."
+  type        = bool
+  default     = null
+}
+
 variable "timezone" {
   description = "The VM's IANA time zone. null: UTC."
   type        = string
