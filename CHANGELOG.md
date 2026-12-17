@@ -3,6 +3,14 @@
 The modules' releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [SemVer](https://semver.org/).
 
+## [0.8.0]
+
+### Changed
+
+- The modules need provider 0.21.0 (`~> 0.21.0`): bump a root's constraint and lock to 0.21.0.
+  It runs the release a box pins even once that release's channel has a later one; on Stowage
+  0.73.0 or later, provider 0.20.0 fails there.
+
 ## [0.7.0] - 2026-12-15
 
 ### Added
