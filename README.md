@@ -70,7 +70,8 @@ Pin the digest, never a tag: `.terraform.lock.hcl` locks providers only. The pac
 source trust the digest pinned, and read no signature.
 
 The root configures the providers. `stowage` takes the root contract's `registry_pull_user`,
-`registry_pull_password` and `release_public_key_files`; `scaleway` takes `project` and the
+`registry_pull_password` and `release_public_key_files` (each file a PEM public key, or the identity
+of the GitHub workflow that signs the release, which the provider takes from 0.22.0); `scaleway` takes `project` and the
 zone; `truenas` takes `insecure` (a self-signed certificate) and reads its endpoint and API key from
 the environment (`TRUENAS_ENDPOINT`, `TRUENAS_API_KEY`), which modules/truenas's stop before a
 destroy reads too, with `TRUENAS_INSECURE_SKIP_VERIFY=1` (or `TRUENAS_CA_CERT`) exported for a
