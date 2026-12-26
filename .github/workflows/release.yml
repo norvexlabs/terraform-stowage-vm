@@ -49,7 +49,8 @@ jobs:
     permissions:
       contents: write   # the release
       packages: write   # the package on ghcr.io
-      id-token: write   # the keyless signature's identity
+      id-token: write   # the keyless signature's identity, and the attestation's
+      attestations: write   # the build provenance
     env:
       TAG: ${{ github.ref_name }}
       REPO: ghcr.io/norvexlabs/terraform-stowage-vm
@@ -90,6 +91,7 @@ jobs:
           ref="$(awk -v p="$REPO@sha256:" 'index($0, p) == 1 && length($0) == length(p) + 64 && substr($0, length(p) + 1) ~ /^[0-9a-f]+$/' "$RUNNER_TEMP/push.out" | tail -n1)"
           [ -n "$ref" ] || { echo "make push printed no reference by digest"; exit 1; }
           echo "ref=$ref" >>"$GITHUB_OUTPUT"
+          echo "digest=${ref#*@}" >>"$GITHUB_OUTPUT"
       - name: sign the package
         env:
           REF: ${{ steps.push.outputs.ref }}
@@ -113,6 +115,13 @@ jobs:
           jq -r '.verificationMaterial | (.certificate // .x509CertificateChain.certificates[0]).rawBytes' "$d/package.ref.sigstore.json" | base64 -d |
             openssl x509 -inform DER -noout -text | grep -q 'NIST CURVE: P-384' ||
             { echo "the signing certificate's key is not P-384"; exit 1; }
+      # The package's build provenance: which commit and workflow run built it, signed keyless. GitHub's attestations need a
+      # public repository (or Enterprise): a private one skips them.
+      - if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.REPO }}
+          subject-digest: ${{ steps.push.outputs.digest }}
       - name: publish the release
         env:
           REF: ${{ steps.push.outputs.ref }}

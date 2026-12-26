@@ -679,6 +679,9 @@ cosign verify-blob package.ref --bundle package.ref.sigstore.json \
 cat package.ref
 ```
 
+From 0.9.1 on, GitHub also holds the package's build provenance attestation, the commit and the
+workflow run that published it (checked as [SECURITY.md](SECURITY.md) says).
+
 Inside the package, the README's links to `examples/` and `tests/` resolve only in the
 repository.
 

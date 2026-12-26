@@ -3,6 +3,13 @@
 The modules' releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [SemVer](https://semver.org/).
 
+## [0.9.1]
+
+### Added
+
+- The module package has a build provenance attestation on GitHub, which names the commit and the
+  workflow run that published it: `gh attestation verify`, as SECURITY.md says.
+
 ## [0.9.0] - 2026-12-26
 
 ### Added

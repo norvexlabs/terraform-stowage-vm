@@ -34,6 +34,14 @@ cosign verify ghcr.io/norvexlabs/terraform-stowage-vm@sha256:<digest> \
 The release also carries `package.ref` (the reference by digest) and `package.ref.sigstore.json`,
 its signature on ECDSA P-384 (see "Releasing" in [README.md](README.md)).
 
+From 0.9.1 on, the package also has a build provenance attestation, which names the commit and the
+workflow run that published it. Check it with the GitHub CLI (2.68 or later):
+
+```sh
+gh attestation verify oci://ghcr.io/norvexlabs/terraform-stowage-vm@sha256:<digest> --repo norvexlabs/terraform-stowage-vm \
+  --signer-workflow norvexlabs/terraform-stowage-vm/.github/workflows/release.yml --source-ref refs/tags/v<x.y.z>
+```
+
 ## Scope
 
 This policy covers what this repository ships: the OpenTofu module package (the root module and
