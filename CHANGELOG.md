@@ -3,6 +3,18 @@
 The modules' releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [SemVer](https://semver.org/).
 
+## [0.9.0]
+
+### Added
+
+- `release_public_key_files` takes the identity of the GitHub release workflow a product signs with
+  (a JSON file, Stowage 0.76.0), beside public keys.
+
+### Changed
+
+- The modules need provider 0.22.0 (`~> 0.22.0`): bump a root's constraint and lock to 0.22.0.
+  Its plan of a destroy says whether the VM can be made again, for a VM on Stowage 0.76.0 or later.
+
 ## [0.8.0] - 2026-12-17
 
 ### Changed
