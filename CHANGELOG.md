@@ -10,6 +10,10 @@ follow [SemVer](https://semver.org/).
 - The module package has a build provenance attestation on GitHub, which names the commit and the
   workflow run that published it: `gh attestation verify`, as SECURITY.md says.
 
+### Changed
+
+- The examples pin provider 0.22.1. The modules still take any 0.22 release.
+
 ## [0.9.0] - 2026-12-26
 
 ### Added

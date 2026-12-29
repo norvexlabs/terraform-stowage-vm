@@ -82,7 +82,7 @@ repeated with `for_each`. A root that gives two boxes different registries passe
 provider (`providers = { stowage = stowage.icar }`).
 
 The provider is in no registry yet. Install its signed release into OpenTofu's local mirror
-(`~/.terraform.d/plugins/registry.opentofu.org/norvexlabs/stowage/0.22.0/<os>_<arch>/`).
+(`~/.terraform.d/plugins/registry.opentofu.org/norvexlabs/stowage/0.22.1/<os>_<arch>/`).
 
 ## The `self_address` convention
 
@@ -710,7 +710,7 @@ from its configuration, as a mocked apply cannot be refused after its plan.
 
 The examples' `.terraform.lock.hcl` files hold the cloud providers' checksums (linux and darwin,
 amd64 and arm64). The stowage provider's are written there from its release (its zips, checked
-with `gpgv` against the release key), never from a local build: 0.22.0's. A stowage release the
+with `gpgv` against the release key), never from a local build: 0.22.1's. A stowage release the
 modules need before it is released has no block until its release writes it (`make check` runs
 meanwhile with `TOFU_CLI_CONFIG` naming a filesystem mirror holding a build of it). `make validate` runs on a
 copy of the tree under `.terraform/validate/` (`rsync`), so `init` never changes a tracked lock
@@ -718,7 +718,7 @@ file.
 
 CI (`.github/workflows/ci.yml`, on every push and pull request) runs `make check` with OpenTofu
 1.13.11 and the stowage provider's signed release named by its `PROVIDER_VERSION` in OpenTofu's
-local mirror, its `SHA256SUMS` checked with `gpgv` against the release key alone: 0.22.0. It
+local mirror, its `SHA256SUMS` checked with `gpgv` against the release key alone: 0.22.1. It
 runs nothing live.
 
 The tests cover:
