@@ -124,6 +124,7 @@ module "core" {
   inputs                       = var.inputs
   deletion_protection          = var.deletion_protection
   allow_rollback               = var.allow_rollback
+  allow_metered                = var.allow_metered
   plan_dry_run                 = var.plan_dry_run
   secret_inputs                = var.secret_inputs
   secret_inputs_version        = var.secret_inputs_version
@@ -140,6 +141,7 @@ module "core" {
   backup_rclone_config         = var.backup_rclone_config
   backup_rclone_config_version = var.backup_rclone_config_version
   restore_object               = var.restore_object
+  restore_unrecorded           = var.restore_unrecorded
   restore_identity             = var.restore_identity
 }
 
@@ -156,6 +158,16 @@ locals {
   # The seed ISO's file, named by the seed alone (its one-time host key's fingerprint): a new seed
   # is a new file, on this machine and on the datastore, and nothing else renames it.
   seed_iso = var.make ? "seed-${substr(sha256(local.seed.id), 0, 16)}.iso" : null
+
+  # Each NIC's LAN (the release's `kind: bridge` role it is a port of, from the seed), null for a NIC
+  # of none and from a seed that names none. On the network of a NIC outside its LAN, a port would
+  # have the VM lease its addresses there. Compared by vCenter's id: a name and an inventory path may
+  # be one network. Two port groups on one VLAN are not told.
+  network_ids = var.make ? { for r in local.roles : r => data.vsphere_network.nic[local.networks[r]].id } : {}
+  lans        = var.make ? { for r in local.roles : r => try(local.seed.nics[r].bridge, null) } : {}
+  port_clashes = flatten([for p, lan in local.lans : [
+    for o, other in local.lans : "${p} (a port of the LAN ${lan}) and ${o}" if local.network_ids[o] == local.network_ids[p] && other != lan
+  ] if lan != null])
 }
 
 check "size" {
@@ -278,6 +290,11 @@ resource "terraform_data" "nics_made" {
 
   lifecycle {
     ignore_changes = [input]
+    # Here, before the VM: a refused network is not recorded, so the next apply may give another.
+    precondition {
+      condition     = length(local.port_clashes) == 0
+      error_message = "A port of the VM's LAN is on another NIC's network, where the VM would lease its addresses: ${join("; ", local.port_clashes)}. Give the port a `network` of its own (extra_nics), a port group no other NIC outside its LAN is on. In a restore, which keeps the NICs' record, give that apply -replace='${var.self_address}.terraform_data.nics_made[0]' too."
+    }
     postcondition {
       condition     = jsonencode(self.input) == jsonencode({ networks = local.networks, macs = local.macs })
       error_message = "The NICs' networks and MACs are the VM's from its creation (${jsonencode(self.input)}): give them back, or remove the box and make it again."

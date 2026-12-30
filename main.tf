@@ -108,11 +108,12 @@ resource "stowage_vm_install" "vm" {
   backup                          = var.backup
   backup_rclone_config_wo         = var.backup_rclone_config
   backup_rclone_config_wo_version = var.backup_rclone_config_version
-  restore                         = var.restore_object == null ? null : { object = var.restore_object, unrecorded = true }
+  restore                         = var.restore_object == null ? null : { object = var.restore_object, unrecorded = var.restore_unrecorded }
   restore_identity_wo             = var.restore_identity
 
   deletion_protection = var.deletion_protection
   allow_rollback      = var.allow_rollback
+  allow_metered       = var.allow_metered
   plan_dry_run        = var.plan_dry_run
 
   timeouts {

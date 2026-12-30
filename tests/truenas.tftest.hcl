@@ -46,6 +46,15 @@ mock_provider "stowage" {
         app_gib    = { min = 10, recommended = 20 }
       }
       firewall = { ssh_sources = ["203.0.113.0/24"], open_ports = [] }
+      # The release's roles: two NICs of no LAN, two ports of the LAN home and one of the LAN guest.
+      # Each run gives the roles it is about.
+      nics = {
+        uplink = { mac = null, attach = null, bridge = null, primary = true }
+        edge   = { mac = null, attach = null, bridge = null, primary = false }
+        port1  = { mac = null, attach = null, bridge = "home", primary = false }
+        port2  = { mac = null, attach = null, bridge = "home", primary = false }
+        guest1 = { mac = null, attach = null, bridge = "guest", primary = false }
+      }
     }
   }
 }
@@ -209,6 +218,73 @@ run "an_extra_nic_with_the_primarys_role_is_refused" {
     extra_nics   = { uplink = { attach = "br1" } }
   }
   expect_failures = [var.extra_nics]
+}
+
+# A port of the VM's LAN (the seed's nics[role].bridge) on another NIC's network would have the VM
+# lease addresses there. The seed names the LANs, so the refusal comes once it is made.
+run "a_lan_port_on_the_primarys_network_is_refused" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  variables {
+    primary_role = "uplink"
+    extra_nics = {
+      port1 = { attach = "br0" }
+    }
+  }
+  expect_failures = [terraform_data.nics_made, truenas_zvol.disk]
+}
+
+run "a_lan_port_on_another_lans_network_is_refused" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  variables {
+    primary_role = "uplink"
+    extra_nics = {
+      port1  = { attach = "br5" }
+      guest1 = { attach = "br5" }
+    }
+  }
+  expect_failures = [terraform_data.nics_made, truenas_zvol.disk]
+}
+
+run "lan_ports_on_networks_of_their_own_are_planned" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  variables {
+    primary_role = "uplink"
+    extra_nics = {
+      port1 = { attach = "br5" }
+      port2 = { attach = "br6" }
+    }
+  }
+  assert {
+    condition     = length(truenas_vm_device.nic) == 3
+    error_message = "ports on networks of their own: planned"
+  }
+}
+
+run "nics_of_no_lan_may_share_a_network" {
+  command = plan
+  module {
+    source = "./modules/truenas"
+  }
+  variables {
+    primary_role = "uplink"
+    extra_nics = {
+      edge  = { attach = "br0" }
+      port1 = { attach = "br5" }
+    }
+  }
+  assert {
+    condition     = length(truenas_vm_device.nic) == 3
+    error_message = "two NICs of no LAN on one network: planned"
+  }
 }
 
 run "a_seed_without_an_installer_for_this_machine_is_refused" {

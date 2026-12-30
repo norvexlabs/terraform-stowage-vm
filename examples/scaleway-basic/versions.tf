@@ -15,7 +15,7 @@ terraform {
     # checksums are written into .terraform.lock.hcl from that release, not before it.
     stowage = {
       source  = "norvexlabs/stowage"
-      version = "0.22.1"
+      version = "0.23.0"
     }
   }
 }

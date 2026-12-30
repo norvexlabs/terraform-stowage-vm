@@ -192,6 +192,42 @@ run "a_restore_waits_for_the_export_and_expects_no_kit" {
   }
 }
 
+# The backup a restore loads is proven by its seal: loaded unchecked on the operator's word alone.
+run "a_restored_backup_must_be_proven" {
+  command = plan
+  plan_options {
+    replace = [stowage_vm_seed.vm, stowage_vm_install.vm, terraform_data.disk_dir[0]]
+  }
+  variables {
+    restore_pending  = true
+    secrets_export   = "export: true\nproject: ex\n"
+    restore_object   = "ex-20261201-030000.sql.gz.age"
+    restore_identity = "AGE-SECRET-KEY-TEST"
+  }
+  assert {
+    condition     = stowage_vm_install.vm.restore.object == "ex-20261201-030000.sql.gz.age" && stowage_vm_install.vm.restore.unrecorded == false
+    error_message = "restore_unrecorded left out: the backup is not loaded unchecked"
+  }
+}
+
+run "restore_unrecorded_loads_a_backup_nothing_proves" {
+  command = plan
+  plan_options {
+    replace = [stowage_vm_seed.vm, stowage_vm_install.vm, terraform_data.disk_dir[0]]
+  }
+  variables {
+    restore_pending    = true
+    secrets_export     = "export: true\nproject: ex\n"
+    restore_object     = "ex-20261201-030000.sql.gz.age"
+    restore_identity   = "AGE-SECRET-KEY-TEST"
+    restore_unrecorded = true
+  }
+  assert {
+    condition     = stowage_vm_install.vm.restore.unrecorded == true
+    error_message = "restore_unrecorded: the install's restore.unrecorded"
+  }
+}
+
 # A byo box made again: its seed waits for the export in the byo mode, the export bringing the
 # certificate (the provider plans it from 0.15.0).
 run "a_byo_restore_waits_for_the_export_in_its_mode" {
@@ -391,5 +427,36 @@ run "a_lost_private_key_still_lowers_deletion_protection" {
   assert {
     condition     = stowage_vm_install.vm.deletion_protection == false && stowage_vm_install.vm.version == "2026.12.1" && stowage_vm_install.vm.ssh_allow == toset(["203.0.113.0/24"])
     error_message = "the seed's .pub without its private key: deletion_protection lowered, nothing the VM applies changed"
+  }
+}
+
+# The app's reach of the backup settings: as given, and the install's own when left out.
+run "backup_open_goes_to_the_install" {
+  command = plan
+  variables {
+    backup = { recipients = ["age1test"], keep_local = 3, open = false }
+  }
+  assert {
+    condition     = stowage_vm_install.vm.backup.open == false && stowage_vm_install.vm.backup.keep_local == 3
+    error_message = "backup.open: the install's"
+  }
+}
+
+run "a_metered_uplink_is_not_allowed_unless_asked" {
+  command = plan
+  assert {
+    condition     = stowage_vm_install.vm.allow_metered == null
+    error_message = "allow_metered left out: not given to the install"
+  }
+}
+
+run "allow_metered_goes_to_the_install" {
+  command = plan
+  variables {
+    allow_metered = true
+  }
+  assert {
+    condition     = stowage_vm_install.vm.allow_metered == true
+    error_message = "allow_metered: the install's"
   }
 }

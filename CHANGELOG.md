@@ -3,6 +3,32 @@
 The modules' releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [SemVer](https://semver.org/).
 
+## [0.10.0]
+
+### Added
+
+- `restore_unrecorded` (default false), on the root and each cloud module: loads a restore's backup
+  unchecked when nothing proves it.
+- `backup.open`: the app may change the backups' destination, recipients and retention too
+  (`true`), or not (`false`). Left out, the install's is kept. It needs a release built by Stowage
+  0.77.0 or later.
+- `allow_metered` (default null): `true` lets an upgrade, and a plan's dry run of it, run while the
+  VM's uplink in use is metered. It needs an OS built by Stowage 0.77.0 or later.
+- On TrueNAS and vSphere, a port of the VM's LAN attached to the same network as a NIC outside that
+  LAN is refused before the VM is made: the VM would lease addresses there.
+
+### Changed
+
+- The modules need provider 0.23.0 (`~> 0.23.0`): bump a root's constraint and lock to 0.23.0.
+- **A restore no longer loads its backup unchecked.** From Stowage 0.74.0 a backup's seal proves it
+  to a box made from an export holding `STOWAGE_BACKUP_KEY`. To restore a backup taken by an earlier
+  release, or with an export it wrote, give `restore_unrecorded = true` with `restore_object`, and
+  only for a backup you made. Without it, the apply ends with the warning `Restoring <object> failed` and the
+  box waits for its data: apply again with `restore_unrecorded = true`, without `-replace`.
+  To need it no more, upgrade the box, then take a new `secrets export` and a new backup.
+- A root that still gives `restore_object` on a box already restored plans one change of the
+  install's `restore`, recorded with a warning: nothing is restored again.
+
 ## [0.9.1] - 2026-12-29
 
 ### Added

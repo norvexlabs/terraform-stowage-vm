@@ -3,9 +3,9 @@
 Shared OpenTofu modules that make one Stowage release run as one VM (a **box**) and output it
 in the shape stowage-deploy's root contract (v1) needs. Every product root composes its boxes
 from these modules instead of keeping its own copy. Built on the `norvexlabs/stowage` provider
-0.22.0 (`modules/vsphere`'s power needs its `stowage_vm_power` through vCenter's API,
+0.23.0 (`modules/vsphere`'s power needs its `stowage_vm_power` through vCenter's API,
 `modules/truenas`'s stop its `stowage_truenas_vm_stop`). A box's release is built by **Stowage
-0.64.0 or later**: provider 0.22.0's `stowage_vm_seed` reads the seed's typed host keys (machine
+0.64.0 or later**: provider 0.23.0's `stowage_vm_seed` reads the seed's typed host keys (machine
 format 2) and pins the VM by its P-384 host key.
 
 ## The stack, end to end
@@ -82,7 +82,7 @@ repeated with `for_each`. A root that gives two boxes different registries passe
 provider (`providers = { stowage = stowage.icar }`).
 
 The provider is in no registry yet. Install its signed release into OpenTofu's local mirror
-(`~/.terraform.d/plugins/registry.opentofu.org/norvexlabs/stowage/0.22.1/<os>_<arch>/`).
+(`~/.terraform.d/plugins/registry.opentofu.org/norvexlabs/stowage/0.23.0/<os>_<arch>/`).
 
 ## The `self_address` convention
 
@@ -188,9 +188,20 @@ box's `secrets_export`. Then:
 - the new seed waits for the export (`await_secrets`);
 - the install takes the export as `secrets_wo`, expects no kit (`kit_wo_version` null), and
   reaches the new VM by the new seed's one-time key;
-- `restore_object` loads the backup.
+- `restore_object` loads the backup, once its seal proves it.
 
-The new seed's release is built by Stowage 0.64.0 or later, as every seed is (provider 0.22.0
+**A backup nothing proves.** From Stowage 0.74.0 a backup carries a seal, which proves it to an
+install made from an export holding `STOWAGE_BACKUP_KEY`. A backup an earlier release took, or an
+export one wrote (it lacks that key), proves nothing: the restore is refused and nothing is loaded.
+The create's apply still succeeds, with the warning `Restoring <object> failed`: the box is
+installed, without its data. The warning quotes the installer's reason, and names the provider's
+`restore.unrecorded`, which is this module's `restore_unrecorded`. If you made that backup, apply again
+with `restore_unrecorded = true`, the same `restore_object` and `restore_identity`, and no
+`-replace`: the pending restore runs again, unchecked. Knowing it beforehand (such a backup or
+export), give `restore_unrecorded = true` in the restore's own apply. A backup that differs from
+its seal is refused whatever it says: give another `restore_object`.
+
+The new seed's release is built by Stowage 0.64.0 or later, as every seed is (provider 0.23.0
 refuses an older one at the seed): a box on an older release is upgraded before it is made again.
 Its install waits for no readiness until the restore has run, so a release whose readiness hangs on
 data the backup brings becomes ready once it is loaded. A restore a create left pending (it failed, or was
@@ -269,12 +280,14 @@ The root contract's names where it has one. Ephemeral inputs are never in state 
 | `given` (eph.) | string | null | `install --given` YAML for the first install; refused beside a kit by the provider |
 | `kit`, `kit_code` (eph.) | string | null | a handoff kit and its code for the first install |
 | `kit_version` | string | null | says a kit is expected at the first install; refused with `given` (leave it null there) |
-| `backup` | object | null | the install's backup settings |
+| `backup` | object | null | the install's backup settings: `recipients`, one of `destination` and `keep_local`, and optionally `retention_days`, `schedule`, `profile` and `open` (true: the app may change the destination, recipients and retention too; false: it may not; left out: the install's; Stowage 0.77.0 or later, provider 0.23.0) |
 | `backup_rclone_config` (eph.), `backup_rclone_config_version` | | null | the destination's rclone config, sent with its version |
-| `restore_object` | string | null | at a restore: the backup the create loads |
+| `restore_object` | string | null | at a restore: the backup the create loads, once its seal proves it |
+| `restore_unrecorded` | bool | false | true loads a backup nothing proves, unchecked: only for an earlier release's (before Stowage 0.74.0) backup or export, and only for a backup you made ("A backup nothing proves", above) |
 | `restore_identity` (eph.) | string | null | the age identity that decrypts it |
 | `deletion_protection` | bool | true | the install refuses destroy and replace |
 | `allow_rollback`, `plan_dry_run` | bool | false, true | the install's |
+| `allow_metered` | bool | null | true: an upgrade, and `plan_dry_run`'s dry run of it, runs while the VM's uplink in use is metered, which a release with uplinks otherwise refuses; the VM's OS built by Stowage 0.77.0 or later (an older one refuses that upgrade, its release unchanged: take it out; so does a plan that replaces the install, as with `-replace`, which OpenTofu plans as an upgrade first: take it out for that apply, and give it back after); provider 0.23.0 |
 
 The core (root module) takes the same release and install inputs. In addition it takes
 `platform`, `address`, `server_id`, `server_address`, `remake_extra` and `power` (`"on"`/`"off"`,
@@ -329,6 +342,17 @@ for a role that is neither, two roles sharing a MAC, an extra NIC with the prima
 address that is not IPv4 with its prefix are refused. The seed is made once, and TrueNAS refuses to change a running VM's devices,
 so a role, MAC, bridge (`attach`, an extra NIC's), `address`, `gateway` or `dns` changed after the
 VM is made is refused at plan, naming the remedy.
+
+**A LAN behind the VM.** A release may join some of its NICs (ports) into a LAN of its own, on which
+the VM leases addresses. The seed names each port's LAN (`nics[role].bridge`: Stowage 0.74.0 or
+later, provider 0.23.0). A port with the same `attach` as a NIC outside that LAN is refused, as the
+VM would lease addresses on that NIC's network. The seed tells, so at a create the refusal comes
+during the apply: after the seed, before the zvol and the VM. Give the port an `attach` of its own
+and apply again. A restore keeps the NICs' record, and an older seed named no LAN, so a box made
+with such an `attach` is refused by its restore: check it before (once refused, the old VM is
+gone), or give the corrected `attach` with `-replace='<self_address>.terraform_data.nics_made[0]'`
+beside the restore's addresses. Not told: two names that lead to one network outside the module,
+and two ports of one LAN on one network (a loop).
 
 **Size.** `cpus` and `memory_mib` default to the release's recommended, `disk_gib` to the seed's
 `disk_file.disk_gib`. Under the release's least (its `min`, the disk its `os_gib` plus the app's
@@ -391,7 +415,7 @@ back at the same address with the same MACs.
 ### Inputs (`modules/truenas`)
 
 The core's release and install inputs as in `modules/scaleway` (from `installer` to
-`allow_rollback`, `plan_dry_run`), and `self_address`, `make`, `power`, `gate`, `remake_extra` likewise. Its own:
+`allow_metered`), and `self_address`, `make`, `power`, `gate`, `remake_extra` likewise. Its own:
 
 | Input | Type | Default | Meaning |
 |---|---|---|---|
@@ -428,7 +452,7 @@ The core's release and install inputs as in `modules/scaleway` (from `installer`
 ## `modules/vsphere`
 
 One box on VMware vSphere, made with `vmware/vsphere` 2.18.0 through vCenter (an OVA deployment
-needs it; a lone ESXi host is not enough), and its power with `norvexlabs/stowage` 0.22.0's
+needs it; a lone ESXi host is not enough), and its power with `norvexlabs/stowage` 0.23.0's
 `stowage_vm_power`. **Tested offline only**: `tofu test` under mocked providers. It is not proven
 on a live vCenter yet: not made, powered off and on, remade by `-replace` or destroyed for real.
 
@@ -503,7 +527,10 @@ boxes share, give `macs`. The same refusals as on TrueNAS: `extra_nics` without 
 MAC for a role that is neither, two roles sharing a MAC (given, or a given one equal to another
 role's derived one), an extra NIC with the primary's role, an address that is not IPv4 with its
 prefix. The seed is made once, so a role, MAC, network, `address`, `gateway`, `dns` or `hostname`
-changed after the VM is made is refused at plan, naming the remedy.
+changed after the VM is made is refused at plan, naming the remedy. A port of the VM's LAN on the
+network of a NIC outside that LAN is refused as on TrueNAS, before the VM is made, `network` in
+place of `attach`: the networks are compared by vCenter's id, so a name and an inventory path of
+one network are told; two port groups on one VLAN are not.
 
 **Size.** `cpus` and `memory_mib` default to the release's recommended, `disk_gib` (a whole number)
 to the seed's `disk_file.disk_gib`. Under the release's least (its `min`; the disk its `os_gib`
@@ -554,7 +581,7 @@ is kept: a restore makes the VM on the same networks, with the same MACs, at the
 ### Inputs (`modules/vsphere`)
 
 The core's release and install inputs as in `modules/scaleway` (from `installer` to
-`allow_rollback`, `plan_dry_run`), and `self_address`, `make`, `power`, `gate`, `remake_extra`
+`allow_metered`), and `self_address`, `make`, `power`, `gate`, `remake_extra`
 likewise. Its own:
 
 | Input | Type | Default | Meaning |
@@ -691,7 +718,7 @@ repository.
 make check        # all of the below (TOFU=<path> names OpenTofu 1.13 or later; default tofu;
                   # TOFU_CLI_CONFIG=<file> is passed as TF_CLI_CONFIG_FILE, e.g. a filesystem mirror of a provider not released yet)
 make fmt          # tofu fmt -check -recursive
-make test         # tofu init, then tofu test: offline, mocked stowage, scaleway, truenas and vsphere providers; then tests/power-plans.sh
+make test         # tofu init, then tofu test: offline, mocked stowage, scaleway, truenas and vsphere providers; then tests/power-plans.sh and tests/core-inputs.sh
 make validate     # each example's init -backend=false and validate, on a copy of the tree (rsync)
 make steps        # tests/steps.sh: modules/truenas's seed-upload.sh, modules/vsphere's seed-iso.sh, run for real (xorriso, perl)
 make package      # the module package's tree under .terraform/package (make push publishes it)
@@ -706,11 +733,14 @@ the VM while it is off must replace `stowage_vm_power.vm[0]` "due to changes in
 replace_triggered_by"; and each module's first-boot record must depend on what the machine is made
 from (vSphere: the VM; TrueNAS: the stop step, after the image, the seed, the VM and its devices;
 Scaleway: the size gate, the registered image, the security group and the addresses), read
-from its configuration, as a mocked apply cannot be refused after its plan.
+from its configuration, as a mocked apply cannot be refused after its plan. `tests/core-inputs.sh`
+then checks, from the configuration too, that each cloud module hands the core every input they
+share, of the core's type: a test reads the core's outputs alone, and OpenTofu silently drops an
+attribute an object's type leaves out.
 
 The examples' `.terraform.lock.hcl` files hold the cloud providers' checksums (linux and darwin,
 amd64 and arm64). The stowage provider's are written there from its release (its zips, checked
-with `gpgv` against the release key), never from a local build: 0.22.1's. A stowage release the
+with `gpgv` against the release key), never from a local build: 0.23.0's. A stowage release the
 modules need before it is released has no block until its release writes it (`make check` runs
 meanwhile with `TOFU_CLI_CONFIG` naming a filesystem mirror holding a build of it). `make validate` runs on a
 copy of the tree under `.terraform/validate/` (`rsync`), so `init` never changes a tracked lock
@@ -718,7 +748,7 @@ file.
 
 CI (`.github/workflows/ci.yml`, on every push and pull request) runs `make check` with OpenTofu
 1.13.11 and the stowage provider's signed release named by its `PROVIDER_VERSION` in OpenTofu's
-local mirror, its `SHA256SUMS` checked with `gpgv` against the release key alone: 0.22.1. It
+local mirror, its `SHA256SUMS` checked with `gpgv` against the release key alone: 0.23.0. It
 runs nothing live.
 
 The tests cover:
@@ -730,6 +760,11 @@ The tests cover:
 - a restore: the address kept, the new seed's key, no kit expected, and no kit change after;
 - given material going to the one install, named in `box.remake`; a kit expected at a first
   install (`kit_version`);
+- a restored backup proven by default, loaded unchecked with `restore_unrecorded` alone;
+- `backup.open` and `allow_metered` given to the install, null when left out;
+- a LAN's port on the network of the primary NIC or of another LAN's port refused, on TrueNAS and
+  vSphere (there by another name of it too); ports on networks of their own, and two NICs of no LAN
+  on one network, planned;
 - `ssh_allow` always given, whatever the seed's first-boot list;
 - the published image, the registered one, and `image_id`;
 - tags, and the disk size against the seed's `disk_gib`;

@@ -53,6 +53,15 @@ mock_provider "stowage" {
         app_gib    = { min = 10, recommended = 20 }
       }
       firewall = { ssh_sources = ["203.0.113.0/24"], open_ports = [] }
+      # The release's roles: two NICs of no LAN, two ports of the LAN home and one of the LAN guest.
+      # Each run gives the roles it is about.
+      nics = {
+        uplink = { mac = null, attach = null, bridge = null, primary = true }
+        edge   = { mac = null, attach = null, bridge = null, primary = false }
+        port1  = { mac = null, attach = null, bridge = "home", primary = false }
+        port2  = { mac = null, attach = null, bridge = "home", primary = false }
+        guest1 = { mac = null, attach = null, bridge = "guest", primary = false }
+      }
     }
   }
   mock_resource "stowage_vm_power" {
@@ -102,6 +111,104 @@ run "the_vm_is_deployed_from_the_ova_with_the_releases_size" {
   assert {
     condition     = vsphere_virtual_machine.vm[0].resource_pool_id == "resgroup-9" && vsphere_virtual_machine.vm[0].host_system_id == "host-12" && vsphere_virtual_machine.vm[0].datastore_id == "datastore-14"
     error_message = "the cluster's resource pool, deployed through the given host onto the datastore"
+  }
+}
+
+# A port of the VM's LAN (the seed's nics[role].bridge) on another NIC's network would have the VM
+# lease addresses there. The seed names the LANs, so the refusal comes once it is made.
+run "a_lan_port_on_the_primarys_network_is_refused" {
+  command = plan
+  module {
+    source = "./modules/vsphere"
+  }
+  variables {
+    primary_role = "uplink"
+    extra_nics = {
+      port1 = { network = "VM Network" }
+    }
+  }
+  expect_failures = [terraform_data.nics_made]
+}
+
+# The same network by its inventory path: vCenter's id tells (the mock's is the same for both).
+run "a_lan_port_on_the_primarys_network_by_another_name_is_refused" {
+  command = plan
+  module {
+    source = "./modules/vsphere"
+  }
+  variables {
+    primary_role = "uplink"
+    extra_nics = {
+      port1 = { network = "/dc1/network/VM Network" }
+    }
+  }
+  expect_failures = [terraform_data.nics_made]
+}
+
+run "a_lan_port_on_another_lans_network_is_refused" {
+  command = plan
+  module {
+    source = "./modules/vsphere"
+  }
+  override_data {
+    target = data.vsphere_network.nic["port-pg"]
+    values = { id = "network-16" }
+  }
+  variables {
+    primary_role = "uplink"
+    extra_nics = {
+      port1  = { network = "port-pg" }
+      guest1 = { network = "port-pg" }
+    }
+  }
+  expect_failures = [terraform_data.nics_made]
+}
+
+run "lan_ports_on_networks_of_their_own_are_planned" {
+  command = plan
+  module {
+    source = "./modules/vsphere"
+  }
+  override_data {
+    target = data.vsphere_network.nic["port-pg"]
+    values = { id = "network-16" }
+  }
+  override_data {
+    target = data.vsphere_network.nic["port2-pg"]
+    values = { id = "network-17" }
+  }
+  variables {
+    primary_role = "uplink"
+    extra_nics = {
+      port1 = { network = "port-pg" }
+      port2 = { network = "port2-pg" }
+    }
+  }
+  assert {
+    condition     = length(vsphere_virtual_machine.vm[0].network_interface) == 3
+    error_message = "ports on networks of their own: planned"
+  }
+}
+
+run "nics_of_no_lan_may_share_a_network" {
+  command = plan
+  module {
+    source = "./modules/vsphere"
+  }
+  override_data {
+    target = data.vsphere_network.nic["port-pg"]
+    values = { id = "network-16" }
+  }
+  variables {
+    primary_role = "uplink"
+    extra_nics = {
+      edge  = { network = "VM Network" }
+      port1 = { network = "port-pg" }
+    }
+  }
+  assert {
+    condition     = length(vsphere_virtual_machine.vm[0].network_interface) == 3
+    error_message = "two NICs of no LAN on one network: planned"
   }
 }
 

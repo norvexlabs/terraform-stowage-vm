@@ -15,11 +15,13 @@ fmt: ## tofu fmt, checked
 	$(TOFU) fmt -check -recursive
 
 # tests/power-plans.sh then reads modules/vsphere's power plans from tofu test -verbose (a replace
-# an assertion cannot tell) and checks the modules' dependency orders.
+# an assertion cannot tell) and checks the modules' dependency orders; tests/core-inputs.sh, that each
+# cloud module hands the core the inputs they share.
 test: ## tofu test, offline with mocked providers
 	$(TOFU) init -input=false
 	$(TOFU) test
 	TOFU=$(TOFU) sh tests/power-plans.sh
+	sh tests/core-inputs.sh
 
 # On a copy of the tree under .terraform/ (the modules' relative sources kept), so that init never
 # changes a tracked lock file; the copy's own .terraform directories stay between runs.

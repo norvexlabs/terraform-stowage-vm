@@ -321,6 +321,11 @@ variable "allow_rollback" {
   nullable = false
 }
 
+variable "allow_metered" {
+  type    = bool
+  default = null
+}
+
 variable "plan_dry_run" {
   type     = bool
   default  = true
@@ -405,6 +410,7 @@ variable "backup" {
     retention_days = optional(number)
     schedule       = optional(string)
     profile        = optional(string)
+    open           = optional(bool)
   })
   default = null
 }
@@ -424,6 +430,12 @@ variable "backup_rclone_config_version" {
 variable "restore_object" {
   type    = string
   default = null
+}
+
+variable "restore_unrecorded" {
+  type     = bool
+  default  = false
+  nullable = false
 }
 
 variable "restore_identity" {

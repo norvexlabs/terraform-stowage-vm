@@ -185,6 +185,12 @@ variable "allow_rollback" {
   nullable    = false
 }
 
+variable "allow_metered" {
+  description = "true lets an upgrade (a change of release_version), and plan_dry_run's dry run of it, run while the VM's uplink in use is metered, which a VM of a release with uplinks (`host.uplinks`) otherwise refuses. It needs an OS built by Stowage 0.77.0 or later: an older one refuses the upgrade given it, its release unchanged. An older OS refuses it even in a plan that replaces the install (`-replace`), which OpenTofu plans as an upgrade first: take it out for that apply, and give it back after. null or false: not given."
+  type        = bool
+  default     = null
+}
+
 variable "plan_dry_run" {
   description = "A plan changing release_version runs the VM's `upgrade --dry-run` over SSH."
   type        = bool
@@ -277,7 +283,7 @@ variable "kit_version" {
 }
 
 variable "backup" {
-  description = "The install's backup settings (stowage_vm_install's backup). null: the install's left as they are."
+  description = "The install's backup settings (stowage_vm_install's backup). `open`: true, the app may change the backups' destination, recipients and retention too; false, it may not; left out, the install's (it needs a release built by Stowage 0.77.0 or later). null: the install's left as they are."
   type = object({
     recipients     = list(string)
     destination    = optional(string)
@@ -285,6 +291,7 @@ variable "backup" {
     retention_days = optional(number)
     schedule       = optional(string)
     profile        = optional(string)
+    open           = optional(bool)
   })
   default = null
   validation {
@@ -308,9 +315,16 @@ variable "backup_rclone_config_version" {
 }
 
 variable "restore_object" {
-  description = "At a restore's create: the backup the install made again loads (its name in backup.destination), unrecorded. null: restored by hand."
+  description = "At a restore's create: the backup the install made again loads (its name in backup.destination), once its seal proves it, or unchecked with restore_unrecorded. null: restored by hand."
   type        = string
   default     = null
+}
+
+variable "restore_unrecorded" {
+  description = "true loads restore_object unchecked when nothing proves it. From Stowage 0.74.0 a backup's seal proves it to an install made from an export (secrets_export) holding STOWAGE_BACKUP_KEY: leave this false then. true is only for an earlier release's backup or export, and only for a backup you made: what it holds runs on the box with the database's rights. A backup that differs from its seal is refused whatever this says."
+  type        = bool
+  default     = false
+  nullable    = false
 }
 
 variable "restore_identity" {

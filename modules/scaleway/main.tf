@@ -88,6 +88,7 @@ module "core" {
   inputs                       = var.inputs
   deletion_protection          = var.deletion_protection
   allow_rollback               = var.allow_rollback
+  allow_metered                = var.allow_metered
   plan_dry_run                 = var.plan_dry_run
   secret_inputs                = var.secret_inputs
   secret_inputs_version        = var.secret_inputs_version
@@ -104,6 +105,7 @@ module "core" {
   backup_rclone_config         = var.backup_rclone_config
   backup_rclone_config_version = var.backup_rclone_config_version
   restore_object               = var.restore_object
+  restore_unrecorded           = var.restore_unrecorded
   restore_identity             = var.restore_identity
 }
 
