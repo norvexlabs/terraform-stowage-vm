@@ -3,9 +3,9 @@
 Shared OpenTofu modules that make one Stowage release run as one VM (a **box**) and output it
 in the shape stowage-deploy's root contract (v1) needs. Every product root composes its boxes
 from these modules instead of keeping its own copy. Built on the `norvexlabs/stowage` provider
-0.23.0 (`modules/vsphere`'s power needs its `stowage_vm_power` through vCenter's API,
+0.24.0 (`modules/vsphere`'s power needs its `stowage_vm_power` through vCenter's API,
 `modules/truenas`'s stop its `stowage_truenas_vm_stop`). A box's release is built by **Stowage
-0.64.0 or later**: provider 0.23.0's `stowage_vm_seed` reads the seed's typed host keys (machine
+0.64.0 or later**: provider 0.24.0's `stowage_vm_seed` reads the seed's typed host keys (machine
 format 2) and pins the VM by its P-384 host key.
 
 ## The stack, end to end
@@ -77,12 +77,17 @@ the environment (`TRUENAS_ENDPOINT`, `TRUENAS_API_KEY`), which modules/truenas's
 destroy reads too, with `TRUENAS_INSECURE_SKIP_VERIFY=1` (or `TRUENAS_CA_CERT`) exported for a
 self-signed certificate: `insecure` does not reach it; `vsphere` reads vCenter and its account from
 the environment (`VSPHERE_SERVER`, `VSPHERE_USER`, `VSPHERE_PASSWORD`, and
-`VSPHERE_ALLOW_UNVERIFIED_SSL` for a self-signed certificate). The modules declare none of these: a module that configured a provider could not be
-repeated with `for_each`. A root that gives two boxes different registries passes an aliased
-provider (`providers = { stowage = stowage.icar }`).
+`VSPHERE_ALLOW_UNVERIFIED_SSL` for a self-signed certificate). The `stowage` provider also takes the SSH key every install is logged in with: `private_key_file =
+var.ssh_key_file` in its block, or `STOWAGE_PRIVATE_KEY_FILE` in the environment (stowage-deploy
+0.13.0 and later sets it on every run). With neither, ssh's agent and default keys are tried, and a
+box whose key is not among them is made, then fails its install's login: give the key and apply again.
+The modules declare none of these: a module that configured a provider could not be
+repeated with `for_each`. A root that gives two boxes different registries, or
+different `ssh_key_file`s, passes an aliased provider to one (`providers = { stowage = stowage.icar }`):
+a provider logs in to every box it serves with its one key.
 
 The provider is in no registry yet. Install its signed release into OpenTofu's local mirror
-(`~/.terraform.d/plugins/registry.opentofu.org/norvexlabs/stowage/0.23.0/<os>_<arch>/`).
+(`~/.terraform.d/plugins/registry.opentofu.org/norvexlabs/stowage/0.24.0/<os>_<arch>/`).
 
 ## The `self_address` convention
 
@@ -201,7 +206,7 @@ with `restore_unrecorded = true`, the same `restore_object` and `restore_identit
 export), give `restore_unrecorded = true` in the restore's own apply. A backup that differs from
 its seal is refused whatever it says: give another `restore_object`.
 
-The new seed's release is built by Stowage 0.64.0 or later, as every seed is (provider 0.23.0
+The new seed's release is built by Stowage 0.64.0 or later, as every seed is (provider 0.24.0
 refuses an older one at the seed): a box on an older release is upgraded before it is made again.
 Its install waits for no readiness until the restore has run, so a release whose readiness hangs on
 data the backup brings becomes ready once it is loaded. A restore a create left pending (it failed, or was
@@ -213,10 +218,12 @@ made again the same way: its export brings the certificate, key and CA. `kit_wo_
 create alone (`ignore_changes`), so the ordinary apply that ends a restore (`restore_pending =
 false`) shows no install change for it.
 
-**State holds nothing of the operator's machine.** `ssh_key_file` goes to the install's
-`private_key_file` as given, which the provider records and diffs, and hands to `ssh -i`: ssh
-expands a leading `~` itself.
-`disk_dir` is likewise stored as given and expanded where it is used. Give both as `~/…` or an
+**State holds nothing of the operator's machine.** The install's `private_key_file` is left out: the
+root gives the key to the provider (above, where it configures the providers), so each operator's run logs in with its own
+path. A box made by module 0.10.0 or earlier has the path taken out of its state by its next apply,
+in place, with nothing run on the VM; when that path is another machine's, the refresh before it
+fails: apply once with `-refresh=false`.
+`disk_dir` is stored as given and expanded where it is used. Give it as `~/…` or an
 absolute path, so every operator's plan shows no change.
 
 **The SSH key is the seed's.** The VM authorizes the public key its seed gave the first boot,
@@ -232,7 +239,10 @@ seed holding no key is not compared. The ways on:
   `deletion_protection = false` with `-refresh=false`. That changes the provider's settings
   alone and reaches no VM (unless a network interface is pending on it, which the provider
   applies over SSH). Then make the box again with the new key by a restore (the new
-  `ssh_key_file`; `-refresh=false` too if the old private key is gone), whose new seed takes it,
+  `ssh_key_file`, given to the provider too, by its `private_key_file` or
+  `STOWAGE_PRIVATE_KEY_FILE`, an aliased provider of the box's own when others keep the old key;
+  `-refresh=false` too: a refresh would log in to the VM as it is with the
+  new key), whose new seed takes it,
   or retire it by a destroy with `-refresh=false` (a VM install's destroy forgets it).
 
 **Deletion protection** (`deletion_protection`, default true) is the install's: a destroy or
@@ -264,7 +274,7 @@ The root contract's names where it has one. Ephemeral inputs are never in state 
 | `release_version` | string | null | the release the VM runs; null: the seed's |
 | `hostname` | string | `name` | the VM's host name, fixed at its first boot |
 | `user` | string | `"ops"` | the VM's SSH user |
-| `ssh_key_file` | string | required | the private key here; its `.pub` goes in the seed, and must stay that key (see below) |
+| `ssh_key_file` | string | required | the private key here, whose `.pub` is read at every plan: it goes in the seed, and must stay that key (see below). The root gives the same path to the provider, which logs in with it |
 | `ssh_sources` | list(string) | required | CIDRs SSH answers, written masked as the install's `ssh_allow` takes them (the provider refuses another form): the security group, the seed, the install's `ssh_allow`; never null |
 | `add_hosts` | map(string) | null | host records, name → IP |
 | `tls` | string | null | the front's TLS mode |
@@ -452,7 +462,7 @@ The core's release and install inputs as in `modules/scaleway` (from `installer`
 ## `modules/vsphere`
 
 One box on VMware vSphere, made with `vmware/vsphere` 2.18.0 through vCenter (an OVA deployment
-needs it; a lone ESXi host is not enough), and its power with `norvexlabs/stowage` 0.23.0's
+needs it; a lone ESXi host is not enough), and its power with `norvexlabs/stowage` 0.24.0's
 `stowage_vm_power`. **Tested offline only**: `tofu test` under mocked providers. It is not proven
 on a live vCenter yet: not made, powered off and on, remade by `-replace` or destroyed for real.
 
@@ -638,9 +648,9 @@ likewise. Its own:
   ([`stowage_vm_install`'s `ssh_allow`](https://github.com/norvexlabs/terraform-provider-stowage/blob/main/docs/resources/vm_install.md)):
   it warns (0.14.0; 0.13.0 failed the apply), and sets them once the VM runs a release that has
   the verb.
-- **`private_key_file`** is the path as given: the provider passes it to `ssh -i`, and OpenSSH
-  expands a leading `~` in it (the provider's own key check reads `~/` as the home directory too).
-  The provider records and diffs the value as given.
+- **`private_key_file`** is left out, for the provider's own (provider 0.24.0 and later), which no
+  state holds. The provider passes it to `ssh -i`, and OpenSSH expands a leading `~` in it (the
+  provider's own key check reads `~/` as the home directory too).
 - **The VM's host key** is pinned on P-384 (provider 0.18.0 and later): a new box by its seed, an existing
   box's older pin moved at its next apply with a change. A `version` rolled back to a release whose
   OS was built before Stowage 0.56.0 serves no P-384 key: the apply waits out its timeout, and the
@@ -740,7 +750,7 @@ attribute an object's type leaves out.
 
 The examples' `.terraform.lock.hcl` files hold the cloud providers' checksums (linux and darwin,
 amd64 and arm64). The stowage provider's are written there from its release (its zips, checked
-with `gpgv` against the release key), never from a local build: 0.23.0's. A stowage release the
+with `gpgv` against the release key), never from a local build: 0.24.0's. A stowage release the
 modules need before it is released has no block until its release writes it (`make check` runs
 meanwhile with `TOFU_CLI_CONFIG` naming a filesystem mirror holding a build of it). `make validate` runs on a
 copy of the tree under `.terraform/validate/` (`rsync`), so `init` never changes a tracked lock
@@ -748,7 +758,7 @@ file.
 
 CI (`.github/workflows/ci.yml`, on every push and pull request) runs `make check` with OpenTofu
 1.13.11 and the stowage provider's signed release named by its `PROVIDER_VERSION` in OpenTofu's
-local mirror, its `SHA256SUMS` checked with `gpgv` against the release key alone: 0.23.0. It
+local mirror, its `SHA256SUMS` checked with `gpgv` against the release key alone: 0.24.0. It
 runs nothing live.
 
 The tests cover:

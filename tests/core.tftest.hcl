@@ -135,8 +135,8 @@ run "box_has_the_contracts_shape" {
     error_message = "ssh_sources: the seed's first boot and the install's kept list"
   }
   assert {
-    condition     = stowage_vm_install.vm.private_key_file == "tests/fixtures/id_test" && terraform_data.disk_dir[0].input == ".terraform/test-disk-dir"
-    error_message = "state holds the key file and disk directory as given, nothing of this machine's"
+    condition     = stowage_vm_install.vm.private_key_file == null && terraform_data.disk_dir[0].input == ".terraform/test-disk-dir"
+    error_message = "state holds no key file, and the disk directory as given: nothing of this machine's"
   }
   assert {
     condition     = startswith(stowage_vm_seed.vm.disk_dir, "/") && endswith(stowage_vm_seed.vm.disk_dir, "/.terraform/test-disk-dir")
@@ -382,7 +382,7 @@ run "the_same_key_with_another_comment_and_spacing_holds" {
     ssh_key_file = "tests/fixtures/id_recommented"
   }
   assert {
-    condition     = stowage_vm_install.vm.private_key_file == "tests/fixtures/id_recommented"
+    condition     = stowage_vm_install.vm.host != null && stowage_vm_install.vm.private_key_file == null
     error_message = "the seed's key, another comment and spacing: the install is planned"
   }
 }
@@ -401,8 +401,8 @@ run "a_restore_takes_another_ssh_key" {
     ssh_key_file        = "tests/fixtures/id_other"
   }
   assert {
-    condition     = stowage_vm_seed.vm.ssh_public_key == file("tests/fixtures/id_other.pub") && stowage_vm_install.vm.private_key_file == "tests/fixtures/id_other"
-    error_message = "a restore: the new seed and the install take the new key"
+    condition     = stowage_vm_seed.vm.ssh_public_key == file("tests/fixtures/id_other.pub")
+    error_message = "a restore: the new seed takes the new key, and the install is planned"
   }
 }
 

@@ -64,7 +64,7 @@ locals {
   # (ignore_changes below): the value a restore's create recorded never shows as a change after.
   kit_version = var.restore_pending ? null : var.kit_version
 
-  # The install logs in with ssh_key_file, which the VM authorizes only if its public key is the
+  # The provider logs in with ssh_key_file, which the VM authorizes only if its public key is the
   # one the seed gave the first boot: the seed ignores changes, so another key would plan the
   # install alone, which cannot log in. Compared by type and key, the comment and spacing aside;
   # a seed holding no key (the installer's default then) is not compared.
@@ -75,7 +75,7 @@ locals {
   ssh_key_holds   = length(local.ssh_key_seeded) == 0 || join(" ", local.ssh_key_given) == join(" ", local.ssh_key_seeded)
   # The grep only for a key read as type and base64 key: anything else could break its quoting.
   ssh_key_find         = length(local.ssh_key_seeded) == 2 && can(regex("^[A-Za-z0-9+/]+=*$", element(local.ssh_key_seeded, length(local.ssh_key_seeded) - 1))) ? " (grep -lF '${element(local.ssh_key_seeded, length(local.ssh_key_seeded) - 1)}' ~/.ssh/*.pub names its .pub if it is there)" : ""
-  ssh_key_hold_message = "ssh_key_file: ${var.ssh_key_file}.pub is not the key this box's seed authorized at the VM's first boot (${join(" ", local.ssh_key_seeded)}), which the install logs in with. Give back the ssh_key_file the box was made with${local.ssh_key_find}. To change the key, or without its private key, first lower the box's protection with that path's .pub holding this public key (its private key may be gone): apply deletion_protection = false with -refresh=false. Then either make the box again with the new key by a restore (give the new ssh_key_file, apply -replace each box.remake address with restore_pending = true and the box's secrets_export, with -refresh=false if the old private key is gone), or retire it (destroy with -refresh=false)."
+  ssh_key_hold_message = "ssh_key_file: ${var.ssh_key_file}.pub is not the key this box's seed authorized at the VM's first boot (${join(" ", local.ssh_key_seeded)}), which the install logs in with. Give back the ssh_key_file the box was made with${local.ssh_key_find}. To change the key, or without its private key, first lower the box's protection with that path's .pub holding this public key (its private key may be gone): apply deletion_protection = false with -refresh=false. Then either make the box again with the new key by a restore (give the new ssh_key_file, and the same path to the stowage provider, which logs in with it: its private_key_file, or STOWAGE_PRIVATE_KEY_FILE; apply -replace each box.remake address with restore_pending = true and the box's secrets_export, with -refresh=false: a refresh would log in to the VM as it is with the new key), or retire it (destroy with -refresh=false)."
 }
 
 # The install: a kit (kit_wo), given material (given_wo) or neither at its first install; the
@@ -83,9 +83,8 @@ locals {
 resource "stowage_vm_install" "vm" {
   host = var.address
   user = var.user
-  # As given, so `~/.ssh/…` is the same in every operator's state: the provider hands it to ssh as
-  # `-i`, and ssh expands a leading `~`.
-  private_key_file = var.ssh_key_file
+  # No private_key_file: state would hold it, and a refresh reads state alone, so another operator's
+  # would log in with a path of this machine. The root gives it to the provider.
   known_hosts_line = local.seed.known_hosts_line
   short_name       = local.seed.short_name
   version          = local.version

@@ -15,7 +15,7 @@ terraform {
     # checksums are written into .terraform.lock.hcl from that release, not before it.
     stowage = {
       source  = "norvexlabs/stowage"
-      version = "0.23.0"
+      version = "0.24.0"
     }
   }
 }
@@ -33,4 +33,6 @@ provider "stowage" {
   username    = var.registry_pull_user
   password    = var.registry_pull_password
   public_keys = [for f in var.release_public_key_files : file(pathexpand(f))]
+  # The key every install is logged in with: given here, no state holds its path.
+  private_key_file = var.ssh_key_file
 }

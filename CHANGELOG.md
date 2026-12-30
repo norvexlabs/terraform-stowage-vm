@@ -3,6 +3,25 @@
 The modules' releases. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
 follow [SemVer](https://semver.org/).
 
+## [0.11.0]
+
+### Changed
+
+- **The root gives the SSH key to the provider; the modules no longer give it to the install.** Add
+  `private_key_file = var.ssh_key_file` to the root's `provider "stowage"` block, or set
+  `STOWAGE_PRIVATE_KEY_FILE` (stowage-deploy 0.13.0 and later does). With neither, an install is logged in with
+  ssh's agent and default keys, and fails if the box's key is not among them. A root whose boxes have
+  different `ssh_key_file`s needs one aliased `stowage` provider for each key.
+  Under stowage-deploy 0.12.0 or earlier, the root needs the provider's block, and a box made before
+  needs one `reconfigure` or `upgrade` before its next `stop` or `start`, which refuse until then. State then holds no
+  key path, and each operator's run uses its own. An existing box's path is taken out in place by
+  the next apply, nothing run on the VM (`-refresh=false` once, when it is another machine's).
+  `ssh_key_file` stays required: its `.pub` is the seed's key.
+- Making a box again with another SSH key needs `-refresh=false`, whether the old private key is there or
+  not: a refresh would log in to the VM as it is with the new key. Give the new key to the
+  provider too, which logs in with it. The refusal of another key says both.
+- The modules need provider 0.24.0 (`~> 0.24.0`): bump a root's constraint and lock to 0.24.0.
+
 ## [0.10.0] - 2026-12-30
 
 ### Added

@@ -84,7 +84,7 @@ variable "user" {
 }
 
 variable "ssh_key_file" {
-  description = "The administrator's SSH private key on this machine; its `.pub` is the seed's key."
+  description = "The administrator's SSH private key on this machine: its `.pub`, read here, is the seed's key. The private key itself is the provider's to be given, by the root: its private_key_file, or STOWAGE_PRIVATE_KEY_FILE."
   type        = string
   nullable    = false
 }
